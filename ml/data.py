@@ -54,6 +54,10 @@ def clean_features(frame: pd.DataFrame) -> pd.DataFrame:
         values = pd.to_numeric(cleaned[column], errors="coerce").astype(float)
         if not np.isfinite(values).all() or values.lt(0).any():
             raise ValueError(f"Column {column} requires finite, nonnegative numbers.")
+        # Rates are fractions. Bound other fields to keep numeric conversions safe.
+        upper = 1 if column.endswith("_rate") else 2**53 - 1
+        if values.gt(upper).any():
+            raise ValueError(f"Column {column} requires values no greater than {upper}.")
         cleaned[column] = values
     return cleaned
 

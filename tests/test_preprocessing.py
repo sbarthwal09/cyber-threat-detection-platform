@@ -27,10 +27,15 @@ def test_normalizes_types_and_accepts_unseen_category():
     assert np.isfinite(encoded.data if issparse(encoded) else encoded).all()
 
 
-@pytest.mark.parametrize("bad", ["", "inf", "-1", "letters"])
+@pytest.mark.parametrize("bad", ["", "inf", "-1", "letters", "1e200"])
 def test_rejects_bad_numeric_values(bad):
     with pytest.raises(ValueError, match="src_bytes"):
         clean_features(pd.DataFrame([record() | {"src_bytes": bad}]))
+
+
+def test_rejects_rate_above_one():
+    with pytest.raises(ValueError, match="same_srv_rate"):
+        clean_features(pd.DataFrame([record() | {"same_srv_rate": 1.2}]))
 
 
 @pytest.mark.parametrize("original", ["buffer_overflow", "httptunnel"])
