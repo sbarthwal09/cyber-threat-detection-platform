@@ -6,7 +6,7 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from ml.data import CATEGORICAL, NUMERIC
 
 
-def make_preprocessor() -> ColumnTransformer:
+def make_preprocessor(dense: bool = False) -> ColumnTransformer:
     """Learn numeric scales and category columns from training rows only."""
     return ColumnTransformer(
         [
@@ -14,5 +14,5 @@ def make_preprocessor() -> ColumnTransformer:
             # An unseen test-time category becomes zeros in that field's indicator columns.
             ("categorical", OneHotEncoder(handle_unknown="ignore"), CATEGORICAL),
         ],
-        sparse_threshold=1.0,
+        sparse_threshold=0.0 if dense else 1.0,
     )

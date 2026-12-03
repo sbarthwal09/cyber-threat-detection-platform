@@ -8,4 +8,4 @@ scratch/
 shared/
 data/*.sqlite3*
 data/raw/*
-artifacts/
+artifacts/*.tmp

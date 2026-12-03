@@ -26,10 +26,10 @@ ATTACK_GROUPS = {
     "DoS": "apache2 back land mailbomb neptune pod processtable smurf teardrop udpstorm",
     "Probe": "ipsweep mscan nmap portsweep saint satan",
     "R2L": (
-        "ftp_write guess_passwd httptunnel imap multihop named phf sendmail snmpgetattack "
+        "ftp_write guess_passwd imap multihop named phf sendmail snmpgetattack "
         "snmpguess spy warezclient warezmaster worm xlock xsnoop"
     ),
-    "U2R": "buffer_overflow loadmodule perl ps rootkit sqlattack xterm",
+    "U2R": "buffer_overflow httptunnel loadmodule perl ps rootkit sqlattack xterm",
 }
 LABEL_MAP = {"normal": "Normal"}
 for category, labels in ATTACK_GROUPS.items():

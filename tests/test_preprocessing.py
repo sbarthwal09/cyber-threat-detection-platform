@@ -33,9 +33,10 @@ def test_rejects_bad_numeric_values(bad):
         clean_features(pd.DataFrame([record() | {"src_bytes": bad}]))
 
 
-def test_mapping_excludes_label_and_difficulty(tmp_path):
+@pytest.mark.parametrize("original", ["buffer_overflow", "httptunnel"])
+def test_mapping_excludes_label_and_difficulty(tmp_path, original):
     path = tmp_path / "mini.txt"
-    path.write_text(",".join(map(str, record().values())) + ",buffer_overflow,15\n")
+    path.write_text(",".join(map(str, record().values())) + f",{original},15\n")
     features, labels = load_nsl_kdd(path)
     assert list(features.columns) == FEATURES
     assert labels.tolist() == ["U2R"]
