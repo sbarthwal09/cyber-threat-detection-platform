@@ -84,6 +84,8 @@ def create_app(
     def stats(request: Request) -> dict:
         """Return aggregate counts and the last ten one-minute alert bins."""
         with request.app.state.sessions() as db:
+            # SQLite's default driver mode does not start a snapshot for SELECTs.
+            db.connection().exec_driver_sql("BEGIN")
             return dashboard_stats(db)
 
     @app.get("/api/alerts")
