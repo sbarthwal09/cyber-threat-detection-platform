@@ -1,0 +1,23 @@
+# Send only files the inference image uses.
+**
+!requirements.txt
+!backend/
+backend/**
+!backend/*.py
+!ml/
+ml/**
+!ml/*.py
+!frontend/
+!frontend/**
+!artifacts/
+artifacts/**
+!artifacts/best_models.joblib
+!data/
+data/**
+!data/demo_upload.csv
+!docs/
+docs/**
+!docs/metrics.json
+!docs/figures/
+docs/figures/**
+!docs/figures/*.png

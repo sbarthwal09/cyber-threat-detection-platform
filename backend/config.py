@@ -16,6 +16,7 @@ class Settings:
     database_url: str = "sqlite:///data/predictions.sqlite3"
     model_path: Path = ROOT / "artifacts/best_models.joblib"
     test_data_path: Path = ROOT / "data/raw/KDDTest+.txt"
+    download_replay_data: bool = False
     allowed_origins: tuple[str, ...] = ()
     debug: bool = False
     reset_password: str = ""
@@ -31,6 +32,7 @@ def load_settings() -> Settings:
         database_url=values.get("DATABASE_URL") or defaults.database_url,
         model_path=ROOT / (values.get("MODEL_PATH") or defaults.model_path),
         test_data_path=ROOT / (values.get("TEST_DATA_PATH") or defaults.test_data_path),
+        download_replay_data=(values.get("DOWNLOAD_REPLAY_DATA") or "").lower() in {"1", "true", "yes"},
         allowed_origins=tuple(
             origin.strip() for origin in (values.get("ALLOWED_ORIGINS") or "").split(",")
             if origin.strip()

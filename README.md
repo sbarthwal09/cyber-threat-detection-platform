@@ -1,6 +1,6 @@
 # Cyber Threat Detection Platform
 
-A network intrusion detection minor project by **CSE4-G11, Uttaranchal University**. The platform classifies NSL-KDD connection records, shows predictions and alerts in a browser, and replays held-out examples at presentation speed. The dashboard is a single HTML page with an Overview and a CSV upload view.
+A network intrusion detection minor project by **CSE4-G11, Uttaranchal University**. The platform classifies NSL-KDD connection records, shows predictions and alerts in a browser, and replays held-out examples at presentation speed. The dashboard has live replay controls, a searchable alert history, CSV upload, model performance and an About page.
 
 ## Setup
 
@@ -19,10 +19,10 @@ On Windows PowerShell, create the environment with `py -3.11 -m venv .venv` and 
 ## Run the app
 
 ```bash
-python -m uvicorn backend.main:app --host 127.0.0.1 --port 3000
+python -m backend
 ```
 
-Open [the dashboard](http://127.0.0.1:3000/) and [interactive API docs](http://127.0.0.1:3000/docs). FastAPI serves the page and vendored Chart.js, so the browser can work offline. The defaults work without an environment file. To change a path, copy `.env.example` to `.env` and edit the values. The app uses one Uvicorn worker and creates its SQLite tables at startup.
+Open [the dashboard](http://127.0.0.1:3000/) and [interactive API docs](http://127.0.0.1:3000/docs). FastAPI serves the page and vendored Chart.js, so the browser can work offline. The defaults work without an environment file. Copy `.env.example` to `.env` to configure the host, port, data paths, CORS, debug logging or optional reset password. The app uses one Uvicorn worker and creates its SQLite tables at startup.
 
 ## Reproduce the ML results
 
@@ -32,15 +32,15 @@ python -m ml.train
 python -m pytest -q
 ```
 
-The training command verifies both NSL-KDD files, stratifies the official training file into fit and validation sets, and selects each task's model by validation F1. It then measures all models on the official test file and regenerates the JSON, results table, plots, model bundle, and upload sample. Restart the server after training to load the new bundle. Use the repo-generated joblib artifact with the pinned packages. [Measured results](docs/results.md)
+The training command verifies both NSL-KDD files, stratifies the official training file into fit and validation sets, and selects each task's model by validation F1. It then measures all models on the official test file and regenerates the JSON, results table, plots, model bundle, and upload sample. Restart the server after training to load the new bundle. Use the repo-generated joblib artifact with the pinned packages. The bundled model is ready for the demo. [Measured results](docs/results.md)
 
 ## Faculty demo
 
-1. Start the server and open the dashboard. Point out the **Models ready** indicator and the four totals.
-2. Click **Start replay**. Watch 24 test-set records arrive one at a time, at 1.5-second intervals. Point out the totals, category chart, alert timeline, and new alerts. Click **Stop** or let replay complete.
-3. Open **CSV upload** and use **Download demo CSV**. Choose the downloaded file and click **Analyze records**. The five example rows were selected from the held-out test file to illustrate the five displayed categories. Discuss the per-row confidence, then use the aggregate test scores when discussing performance.
-4. Return to **Overview**. Filter severity to **High** and attack type to **R2L**. Use **From** and **Until** to demonstrate date/time filtering. Timestamps on the page use the browser's local time.
-5. Open `docs/results.md` and `docs/figures/binary_confusion_matrices.png`. Explain false positives, missed attacks, and why the app uses the validation-selected model. Close with the U2R and R2L recalls and the limitations in the project facts.
+1. Open **Overview**. Use **Start**, then **Pause**, **Resume** and the speed selector. Point out the KPI cards, three charts, progress and live threat feed.
+2. Open an alert from the feed and explain its class scores, severity and connection fields.
+3. Under **CSV upload**, download the demo CSV, choose it and click **Analyse records**. The saved sample includes one correctly categorised benchmark example per displayed class.
+4. In **Alerts**, apply filters or search, sort by confidence or severity, and use **Export CSV** to download all matching alerts.
+5. Open **Model performance**. Compare binary and five-class metrics, review the figures, and discuss why the rare classes are missed. Edit the team names in `frontend/team.json` for the **About** page.
 
 Uploads store a prediction per row. The binary classifier controls the decision and the confidence shown for that decision. For an Attack, the category classifier supplies the highest-scoring attack type. The raw category score is shown for the displayed category. These scores come directly from the models.
 
@@ -51,7 +51,7 @@ Uploads store a prediction per row. The binary classifier controls the decision 
 | R2L or U2R | High |
 | Normal | No alert |
 
-Repeat uploads and replays add new records to the database. For a fresh faculty demo, use a new SQLite path in `.env`, for example `DATABASE_URL=sqlite:///data/faculty-demo.sqlite3`.
+Repeat uploads and replays add records to the database. **Reset** rewinds the replay cursor and keeps history. **Clear all data** stops replay and clears history after confirmation. Localhost permits this action. Set `RESET_ADMIN_PASSWORD` to enable it on a hosted URL.
 
 ## CSV format
 
@@ -65,7 +65,14 @@ Use UTF-8 and the 41 feature names on the first row of `data/demo_upload.csv`. C
 | Model missing or incompatible | Install the pinned Python 3.11 dependencies, run `python -m ml.train`, and restart Uvicorn. On macOS, if XGBoost reports a missing OpenMP runtime, install `libomp` with Homebrew and retry. |
 | Replay unavailable | Run `python -m ml.download` and restart. Verify `TEST_DATA_PATH` if you changed it. |
 | Upload returns 422 | Start from the demo CSV header. Check missing fields, unexpected fields, and invalid numbers. |
-| Port 3000 already in use | Launch Uvicorn with `--port 3001` and open that port. |
+| Port 3000 already in use | Set `PORT=3001` in `.env`, then run `python -m backend`. |
 | Need an offline demo | Install dependencies and obtain both datasets before disconnecting. The server, the model, the data and Chart.js then run locally. |
 
 [Learning guide](docs/LEARNING_GUIDE.md) · [File guide](docs/FILE_GUIDE.md) · [Project facts and viva questions](docs/PROJECT_FACTS.md) · [Exact benchmark metrics](docs/metrics.json)
+
+
+## Deploy
+
+Build and run the Docker image or deploy it to Render or Railway. The runtime image includes the trained model and figures. Set `DOWNLOAD_REPLAY_DATA=true` to fetch the official test file on startup, or mount it yourself. The app exposes `/health` for deployment checks. [Deployment guide](docs/DEPLOYMENT.md)
+
+[UI guide for the viva](docs/UI_GUIDE.md)

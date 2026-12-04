@@ -22,6 +22,7 @@ from backend.csv_input import MAX_UPLOAD_BYTES, MAX_UPLOAD_ROWS, parse_csv
 from backend.db import clear_predictions, dashboard_stats, list_alerts, open_db, save_predictions
 from backend.limits import RequestSizeLimit
 from backend.replay import INTERVAL_SECONDS, SPEEDS, Replay
+from backend.replay_data import prepare_replay_file
 from backend.scoring import score_with_details
 from ml.data import load_nsl_kdd
 LOGGER = logging.getLogger(__name__)
@@ -67,7 +68,14 @@ def create_app(
         bundle = joblib.load(artifact) if artifact.is_file() else None
         if bundle is None:
             LOGGER.warning("Model missing. Run python -m ml.train.")
-        rows = load_nsl_kdd(test_file)[0] if test_file.is_file() and bundle else None
+        rows = None
+        if bundle:
+            try:
+                prepare_replay_file(test_file, config.download_replay_data)
+                if test_file.is_file():
+                    rows = load_nsl_kdd(test_file)[0]
+            except (OSError, ValueError):
+                LOGGER.exception("Replay file is unavailable. CSV prediction is still ready.")
         engine, sessions = open_db(db_url, ROOT)
         write_lock = Lock()
         LOGGER.info("Loaded model=%s, replay=%s", bool(bundle), rows is not None)

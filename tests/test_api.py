@@ -185,3 +185,25 @@ def test_local_clear_and_large_stream_rejection(tmp_path, monkeypatch):
         chunks = iter([b"x" * MAX_REQUEST_BYTES, b"x"])
         assert local.post("/api/predict/csv", content=chunks).status_code == 413
         assert local.post("/api/predict/csv", content=b"x" * (MAX_REQUEST_BYTES + 1)).status_code == 413
+
+
+def test_optional_replay_download_checks_hash_and_reuses_file(tmp_path, monkeypatch):
+    from hashlib import sha256
+    from io import BytesIO
+    from backend import replay_data
+
+    target = tmp_path / "state" / "replay.txt"
+    payload = b"download fixture"
+    monkeypatch.setitem(replay_data.FILES, replay_data.TEST_NAME, sha256(payload).hexdigest())
+    monkeypatch.setattr(replay_data, "urlopen", lambda *args, **kwargs: BytesIO(b"bad"))
+    replay_data.prepare_replay_file(target, False)
+    assert not target.exists()
+    with pytest.raises(ValueError, match="checksum"):
+        replay_data.prepare_replay_file(target, True)
+    assert not target.exists()
+    monkeypatch.setattr(replay_data, "urlopen", lambda *args, **kwargs: BytesIO(payload))
+    replay_data.prepare_replay_file(target, True)
+    assert target.read_bytes() == payload
+    monkeypatch.setattr(replay_data, "urlopen", lambda *args, **kwargs: BytesIO(b"bad"))
+    replay_data.prepare_replay_file(target, True)
+    assert target.read_bytes() == payload
