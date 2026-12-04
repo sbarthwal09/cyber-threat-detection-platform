@@ -1,154 +1,269 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cyber Threat Detection Platform</title>
   <link rel="stylesheet" href="/static/styles.css">
   <script defer src="/static/vendor/chart.umd.js"></script>
-  <script defer src="/static/app.js"></script>
+  <script type="module" src="/static/app.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="layout header-content">
-      <div class="brand">
-        <span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <div><strong>Cyber Threat Detection</strong><span>CSE4-G11 · Uttaranchal University</span></div>
-      </div>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#overview">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span><strong>Cyber Threat Detection Platform</strong><small>CSE4-G11 - Uttaranchal University</small></span>
+      </a>
       <nav aria-label="Main navigation">
-        <a href="#overview" id="overview-link" aria-current="page">Overview</a>
-        <a href="#upload" id="upload-link">CSV upload</a>
+        <a href="#overview" data-view="overview" aria-current="page"><span aria-hidden="true">▦</span> Overview</a>
+        <a href="#alerts" data-view="alerts"><span aria-hidden="true">◇</span> Alerts</a>
+        <a href="#upload" data-view="upload"><span aria-hidden="true">⇧</span> CSV upload</a>
+        <a href="#performance" data-view="performance"><span aria-hidden="true">▥</span> Model performance</a>
+        <a href="#about" data-view="about"><span aria-hidden="true">ⓘ</span> About</a>
       </nav>
+      <div class="sidebar-footer">
+        <button class="button quiet danger-text" id="clear-data" type="button" disabled>Clear all data</button>
+        <small id="reset-help" hidden>Set an admin password to enable clearing on a hosted URL.</small>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <span id="current-view" class="breadcrumb">Overview</span>
+        <div class="top-actions">
+          <span class="status-pill" id="model-status" role="status">Checking models</span>
+          <button class="button quiet theme-toggle" id="theme-toggle" type="button" aria-pressed="false">Light mode</button>
+        </div>
+      </header>
+      <main id="main" tabindex="-1">
+        <div id="service-note" class="notice" hidden></div>
+        <div id="connection-error" class="notice error" role="status" hidden>
+          <span id="connection-message"></span>
+          <button class="button quiet" id="retry-connection" type="button">Retry</button>
+        </div>
+        <noscript><p class="notice error">Enable JavaScript to use the dashboard.</p></noscript>
+
+        <section id="overview" class="view" aria-labelledby="overview-title">
+          <div class="page-heading">
+            <div>
+              <h1 id="overview-title" tabindex="-1">Network overview</h1>
+              <p>Monitor connection predictions and investigate flagged activity.</p>
+            </div>
+            <a class="button secondary" href="#upload">Upload CSV</a>
+          </div>
+
+          <section class="card replay-panel" aria-labelledby="replay-title">
+            <div class="replay-summary">
+              <div class="replay-heading"><span class="replay-symbol" aria-hidden="true">▷</span><h2 id="replay-title">Test-set replay</h2></div>
+              <p id="replay-status" role="status">Checking replay availability…</p>
+              <progress id="replay-progress" aria-label="Replay progress" value="0" max="1"></progress>
+            </div>
+            <div class="replay-controls">
+              <label for="replay-speed" class="sr-only">Replay speed</label>
+              <select id="replay-speed" disabled></select>
+              <button class="button primary" id="start-replay" type="button" disabled>Start</button>
+              <button class="button secondary" id="pause-replay" type="button" disabled>Pause</button>
+              <button class="button secondary" id="stop-replay" type="button" disabled>Stop</button>
+              <button class="button quiet" id="reset-replay" type="button" disabled>Reset</button>
+            </div>
+          </section>
+
+          <div class="stats" aria-label="Prediction totals" id="stats" aria-busy="true">
+            <article class="card stat"><span>Records analysed</span><strong id="stat-total" class="skeleton">—</strong></article>
+            <article class="card stat"><span>Normal</span><strong id="stat-normal" class="skeleton">—</strong></article>
+            <article class="card stat"><span>Attacks</span><strong id="stat-attacks" class="skeleton">—</strong></article>
+            <article class="card stat"><span>High severity</span><strong id="stat-high" class="skeleton">—</strong></article>
+            <article class="card stat"><span>Attack rate</span><strong id="stat-rate" class="skeleton">—</strong></article>
+          </div>
+
+          <div class="charts">
+            <section class="card chart-card timeline-card">
+              <div class="card-heading"><h2>Alerts over time</h2><p>Recent alerts per minute · local time</p></div>
+              <div class="chart skeleton" id="time-wrap"><canvas id="time-chart" role="img" aria-label="Alerts over time"></canvas></div>
+            </section>
+            <section class="card chart-card">
+              <div class="card-heading"><h2>Attack categories</h2><p>Share of detected attacks</p></div>
+              <div class="chart skeleton" id="category-wrap"><canvas id="category-chart" role="img" aria-label="Attack categories"></canvas><span class="chart-empty" id="category-empty" hidden>No attacks</span></div>
+              <ul class="legend" id="category-legend"></ul>
+            </section>
+            <section class="card chart-card">
+              <div class="card-heading"><h2>Severity distribution</h2><p>All recorded alerts</p></div>
+              <div class="chart skeleton" id="severity-wrap"><canvas id="severity-chart" role="img" aria-label="Severity distribution"></canvas><span class="chart-empty" id="severity-empty" hidden>No alerts</span></div>
+              <ul class="legend" id="severity-legend"></ul>
+            </section>
+          </div>
+
+          <section class="card feed-card" aria-labelledby="feed-title">
+            <div class="card-heading spaced">
+              <div><h2 id="feed-title">Live threat feed</h2><p>Latest alerts from replay and CSV uploads</p></div>
+              <a href="#alerts" class="button quiet">View all alerts <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="feed-loading skeleton" id="feed-loading" role="status"><span class="sr-only">Loading recent alerts</span></div>
+            <ul class="feed" id="feed-list"></ul>
+            <p class="empty" id="feed-empty" hidden>No alerts yet. Start replay or upload connection records.</p>
+          </section>
+        </section>
+
+        <section id="alerts" class="view" aria-labelledby="alerts-title" hidden>
+          <div class="page-heading">
+            <div><h1 id="alerts-title" tabindex="-1">Alerts</h1><p>Search, filter and investigate recorded threats.</p></div>
+            <button class="button secondary" id="export-alerts" type="button" disabled>Export CSV <span aria-hidden="true">↓</span></button>
+          </div>
+          <section class="card">
+            <form id="filters" class="filters" aria-label="Alert filters">
+              <label class="search-field">Search alerts
+                <input type="search" name="q" maxlength="100" placeholder="Category, source, service…">
+              </label>
+              <label>Severity
+                <select name="severity"><option value="">All severities</option><option>Low</option><option>Medium</option><option>High</option></select>
+              </label>
+              <label>Attack type
+                <select name="category"><option value="">All categories</option><option>DoS</option><option>Probe</option><option>R2L</option><option>U2R</option></select>
+              </label>
+              <label>From <input name="since" type="datetime-local"></label>
+              <label>Until <input name="until" type="datetime-local"></label>
+              <div class="filter-actions">
+                <button class="button primary" type="submit">Apply</button>
+                <button class="button quiet" type="reset">Clear filters</button>
+              </div>
+            </form>
+            <p class="notice error inset" id="alerts-error" role="status" hidden></p>
+            <div id="alerts-loading" class="skeleton table-loading" role="status"><span class="sr-only">Loading alerts</span></div>
+            <div class="table-wrap" tabindex="0" aria-label="Alert results">
+              <table id="alerts-table" aria-label="Matching alerts">
+                <thead><tr>
+                  <th scope="col" aria-sort="descending"><button type="button" data-sort="time" aria-label="Sort by timestamp">Timestamp</button></th>
+                  <th scope="col"><button type="button" data-sort="severity" aria-label="Sort by severity">Severity</button></th>
+                  <th scope="col"><button type="button" data-sort="category" aria-label="Sort by category">Category</button></th>
+                  <th scope="col"><button type="button" data-sort="source" aria-label="Sort by source">Source</button></th>
+                  <th scope="col"><button type="button" data-sort="confidence" aria-label="Sort by binary confidence">Binary confidence</button></th>
+                  <th scope="col"><span class="sr-only">Alert details</span></th>
+                </tr></thead>
+                <tbody id="alerts-body"></tbody>
+              </table>
+            </div>
+            <p class="empty" id="alerts-empty" hidden></p>
+            <div class="pagination" id="pagination" hidden>
+              <span id="page-status" role="status"></span>
+              <div>
+                <button class="button secondary" id="previous-page" type="button">Previous</button>
+                <button class="button secondary" id="next-page" type="button">Next</button>
+              </div>
+            </div>
+          </section>
+        </section>
+
+        <section id="upload" class="view" aria-labelledby="upload-title" hidden>
+          <div class="page-heading">
+            <div><h1 id="upload-title" tabindex="-1">CSV upload</h1><p>Analyse network connection records with the saved models.</p></div>
+            <a class="button secondary" href="/api/demo.csv" download>Download demo CSV <span aria-hidden="true">↓</span></a>
+          </div>
+          <section class="card content-card" aria-labelledby="choose-title">
+            <h2 id="choose-title">Choose a connection file</h2>
+            <p id="upload-help">Use the NSL-KDD feature headers from the demo file.</p>
+            <form id="upload-form" class="upload-form">
+              <label>CSV file<input id="csv-file" name="file" type="file" accept=".csv,text/csv" aria-describedby="upload-help" required></label>
+              <button class="button primary" id="submit-upload" type="submit">Analyse records</button>
+            </form>
+            <p id="upload-status" class="form-status" role="status"></p>
+          </section>
+          <section class="card results-card" id="upload-results" aria-labelledby="results-title" hidden>
+            <div class="card-heading"><h2 id="results-title">Predictions</h2><p>Binary confidence is the score for the displayed decision.</p></div>
+            <div class="table-wrap" tabindex="0" aria-label="CSV predictions">
+              <table>
+                <thead><tr><th scope="col">Row</th><th scope="col">Decision</th><th scope="col">Category</th><th scope="col">Binary confidence</th><th scope="col">Category score</th></tr></thead>
+                <tbody id="results-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <section id="performance" class="view" aria-labelledby="performance-title" hidden>
+          <div class="page-heading">
+            <div><h1 id="performance-title" tabindex="-1">Model performance</h1><p>Evaluation on the held-out NSL-KDD benchmark.</p></div>
+            <a class="button secondary" href="/api/metrics" download="metrics.json">Download metrics <span aria-hidden="true">↓</span></a>
+          </div>
+          <div id="performance-loading" class="skeleton table-loading" role="status"><span class="sr-only">Loading model metrics</span></div>
+          <p id="performance-error" class="notice error" role="status" hidden></p>
+          <div id="performance-content" hidden>
+            <section class="card">
+              <div class="card-heading spaced">
+                <div><h2>Model comparison</h2><p id="evaluation-context"></p></div>
+                <label>Classification task
+                  <select id="metric-task"><option value="binary">Binary</option><option value="multiclass">Five-class</option></select>
+                </label>
+              </div>
+              <div class="table-wrap" tabindex="0" aria-label="Performance comparison">
+                <table>
+                  <thead><tr><th scope="col">Model</th><th scope="col">Validation F1</th><th scope="col">Accuracy</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th><th id="auc-header" scope="col">ROC-AUC</th></tr></thead>
+                  <tbody id="metrics-body"></tbody>
+                </table>
+              </div>
+            </section>
+            <aside class="notice limitation"><strong>Rare attack categories</strong><p id="recall-note"></p></aside>
+            <div class="figures">
+              <figure class="card"><figcaption>Confusion matrices</figcaption><img id="matrix-image" alt="" loading="lazy"></figure>
+              <figure class="card"><figcaption>Feature importance</figcaption><img id="importance-image" alt="" loading="lazy"></figure>
+              <figure class="card" id="roc-figure"><figcaption>Binary ROC curves</figcaption><img src="/figures/binary_roc.png" alt="ROC curves for the binary models" loading="lazy"></figure>
+            </div>
+          </div>
+        </section>
+
+        <section id="about" class="view" aria-labelledby="about-title" hidden>
+          <div class="page-heading"><div><h1 id="about-title" tabindex="-1">About the project</h1><p>CSE4-G11 · Uttaranchal University</p></div></div>
+          <div class="about-grid">
+            <article class="card content-card">
+              <h2>Cyber Threat Detection Platform</h2>
+              <p>Classifies connection records as normal or attack and groups detected attacks by type.</p>
+              <p><strong>Academic prototype.</strong> The models were trained on a historical benchmark. Use the app to study intrusion detection and model errors in a classroom setting.</p>
+            </article>
+            <article class="card content-card">
+              <h2>Project team</h2>
+              <ul id="team-list" class="team-list"></ul>
+              <p id="team-error" role="status" hidden></p>
+            </article>
+            <article class="card content-card">
+              <h2>NSL-KDD dataset</h2>
+              <p id="dataset-summary" aria-live="polite">Loading benchmark details…</p>
+              <a href="https://www.unb.ca/cic/datasets/nsl.html" rel="noopener">University of New Brunswick dataset page</a>
+            </article>
+            <article class="card content-card">
+              <h2>Tech stack</h2>
+              <ul id="tech-stack" class="stack-list"></ul>
+            </article>
+            <article class="card content-card pipeline-card">
+              <h2>Detection pipeline</h2>
+              <ol class="pipeline" aria-label="Stages in order">
+                <li>Connection data</li><li>Clean and encode</li><li>Binary and category models</li><li>SQLite predictions</li><li>Dashboard and alerts</li>
+              </ol>
+            </article>
+          </div>
+        </section>
+      </main>
     </div>
-  </header>
+  </div>
 
-  <main class="layout">
-    <p class="notice" id="notice" role="status" hidden></p>
-    <section id="overview" aria-labelledby="overview-title">
-      <div class="page-heading">
-        <div>
-          <h1 id="overview-title">Network overview</h1>
-          <p>Connection predictions and alerts from NSL-KDD replay or CSV uploads.</p>
-        </div>
-        <span class="system-status" id="model-status">Checking models</span>
+  <dialog id="alert-drawer" class="drawer" aria-labelledby="detail-title">
+    <header class="dialog-heading"><h2 id="detail-title">Alert details</h2>
+      <form method="dialog"><button class="button quiet" type="submit" aria-label="Close alert details">✕</button></form>
+    </header>
+    <div id="alert-detail" class="drawer-content" aria-live="polite"></div>
+  </dialog>
+
+  <dialog id="clear-dialog" aria-labelledby="clear-title">
+    <div class="dialog-heading"><h2 id="clear-title">Clear all data?</h2></div>
+    <form id="clear-form" class="dialog-body">
+      <p>This stops replay and permanently deletes all recorded predictions and alerts.</p>
+      <label id="password-field" hidden>Admin password <input name="password" type="password" autocomplete="current-password"></label>
+      <p class="form-status error" id="clear-error" role="status" hidden></p>
+      <div class="dialog-actions">
+        <button class="button secondary" type="button" id="cancel-clear" autofocus>Cancel</button>
+        <button class="button danger" type="submit" id="confirm-clear">Clear all data</button>
       </div>
-
-      <section class="replay-panel" aria-labelledby="replay-title">
-        <div>
-          <h2 id="replay-title">Test-set replay</h2>
-          <p id="replay-status" role="status">Analyzes one stored record every 1.5 seconds.</p>
-        </div>
-        <div class="replay-actions">
-          <button class="button primary" id="start-replay" disabled>Start replay</button>
-          <button class="button secondary" id="stop-replay" disabled>Stop</button>
-        </div>
-      </section>
-
-      <div class="stats" aria-label="Prediction totals">
-        <article class="card stat"><span>Records analyzed</span><strong id="stat-total">—</strong></article>
-        <article class="card stat"><span>Normal</span><strong id="stat-normal">—</strong></article>
-        <article class="card stat"><span>Attacks</span><strong id="stat-attacks">—</strong></article>
-        <article class="card stat"><span>High severity</span><strong id="stat-high">—</strong></article>
-      </div>
-
-      <div class="chart-grid">
-        <section class="card chart-card">
-          <h2>Attack categories</h2>
-          <p>All analyzed records classified as attacks</p>
-          <div class="chart">
-            <canvas id="category-chart" role="img" aria-label="Attack categories chart"></canvas>
-          </div>
-        </section>
-        <section class="card chart-card">
-          <h2>Alerts over time</h2>
-          <p>Last 10 minutes · local time</p>
-          <div class="chart">
-            <canvas id="time-chart" role="img" aria-label="Alerts per minute chart"></canvas>
-          </div>
-        </section>
-      </div>
-
-      <section class="card alert-card" aria-labelledby="alert-title">
-        <div class="alert-heading">
-          <div>
-            <h2 id="alert-title">Alerts</h2>
-            <p>Latest 100 matching alerts</p>
-          </div>
-          <div class="severity-summary" aria-label="Overall severity totals">
-            <span class="pill low">Low <b id="severity-low">—</b></span>
-            <span class="pill medium">Medium <b id="severity-medium">—</b></span>
-            <span class="pill high">High <b id="severity-high">—</b></span>
-          </div>
-        </div>
-        <form id="filters" class="filters">
-          <div class="filter-field">
-            <label for="filter-severity">Severity</label>
-            <select id="filter-severity" name="severity">
-              <option value="">All severities</option>
-              <option>Low</option><option>Medium</option><option>High</option>
-            </select>
-          </div>
-          <div class="filter-field">
-            <label for="filter-category">Attack type</label>
-            <select id="filter-category" name="category">
-              <option value="">All categories</option>
-              <option>DoS</option><option>Probe</option><option>R2L</option><option>U2R</option>
-            </select>
-          </div>
-          <label>From <input name="since" type="datetime-local"></label>
-          <label>Until <input name="until" type="datetime-local"></label>
-          <button class="button secondary" type="submit">Apply</button>
-          <button class="button quiet" type="reset">Clear</button>
-        </form>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th scope="col">Time</th><th scope="col">Severity</th><th scope="col">Category</th>
-                <th scope="col">Source</th><th scope="col">Binary confidence</th></tr>
-            </thead>
-            <tbody id="alerts-body"></tbody>
-          </table>
-          <p class="empty" id="alerts-empty">Waiting for alert data…</p>
-        </div>
-      </section>
-    </section>
-
-    <section id="upload" aria-labelledby="upload-title" hidden>
-      <div class="page-heading">
-        <div>
-          <h1 id="upload-title">CSV upload</h1>
-          <p>Analyze connection records in a single batch.</p>
-        </div>
-        <a class="button secondary" href="/api/demo.csv" download>Download demo CSV</a>
-      </div>
-      <section class="card upload-card" aria-labelledby="choose-title">
-        <h2 id="choose-title">Choose a connection file</h2>
-        <p>Use the 41 NSL-KDD feature headers from the demo CSV. Up to 5,000 records and 2 MiB per file.</p>
-        <form id="upload-form" class="upload-form">
-          <label for="csv-file">CSV file</label>
-          <input id="csv-file" name="file" type="file" accept=".csv,text/csv" required>
-          <button class="button primary" id="submit-upload" type="submit">Analyze records</button>
-        </form>
-        <p id="upload-status" class="form-status" role="status"></p>
-      </section>
-      <section class="card alert-card upload-results" id="upload-results" aria-labelledby="results-title" hidden>
-        <div class="alert-heading">
-          <div>
-            <h2 id="results-title">Predictions</h2>
-            <p>Binary confidence is the model score for the displayed decision.</p>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th scope="col">Row</th><th scope="col">Decision</th><th scope="col">Category</th>
-                <th scope="col">Binary confidence</th><th scope="col">Category score</th></tr>
-            </thead>
-            <tbody id="results-body"></tbody>
-          </table>
-        </div>
-      </section>
-    </section>
-  </main>
+    </form>
+  </dialog>
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
 </body>
 </html>

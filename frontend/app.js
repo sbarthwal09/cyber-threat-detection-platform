@@ -1,253 +1,274 @@
-"use strict";
+/** Route between views, poll live data, and coordinate dashboard actions. */
+import { initAlerts, paintFeed, refreshAlerts } from "./alerts.js";
+import { paintCharts, restyleCharts } from "./charts.js";
+import { showAbout, showPerformance } from "./reports.js";
+import { addRow, api, el, node, number, percent, post, reduceMotion, setNotice, toast } from "./ui.js";
 
-const element = (id) => document.getElementById(id);
-const formatNumber = new Intl.NumberFormat();
-const formatClock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-const percentage = (value) => (100 * value).toFixed(1) + "%";
-const notice = element("notice");
-const startButton = element("start-replay");
-const stopButton = element("stop-replay");
-const filterForm = element("filters");
-let appliedFilters = "";
-let alertRequest = 0;
-let replayReady = false;
-let categoryChart;
-let timeChart;
+const routes = new Map([...document.querySelectorAll("nav [data-view]")]
+  .map((link) => [link.dataset.view, link.textContent.trim().split(" ").slice(1).join(" ")]));
+const phaseLabel = { idle: "Ready", running: "Running", paused: "Paused", stopped: "Stopped", completed: "Complete", error: "Replay error" };
+const counter = new Map();
+let view = "overview";
+let uiConfig;
+let health;
+let stats;
+let replay;
+let refreshId = 0;
+let replayBusy = false;
 
-async function api(path, options = {}) {
-  const response = await fetch(path, options);
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    const detail = typeof body.detail === "string" ? body.detail : `Request failed (${response.status}).`;
-    throw new Error(detail);
+function selectView(moveFocus = false) {
+  const hash = location.hash.slice(1);
+  view = routes.has(hash) ? hash : "overview";
+  for (const section of document.querySelectorAll(".view")) section.hidden = section.id !== view;
+  for (const link of document.querySelectorAll("nav [data-view]")) {
+    if (link.dataset.view === view) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
   }
-  return response.json();
-}
-
-function showNotice(message) {
-  notice.textContent = message;
-  notice.hidden = !message;
-}
-
-function showView() {
-  const uploading = location.hash === "#upload";
-  element("overview").hidden = uploading;
-  element("upload").hidden = !uploading;
-  const current = element(uploading ? "upload-link" : "overview-link");
-  const other = element(uploading ? "overview-link" : "upload-link");
-  current.setAttribute("aria-current", "page");
-  other.removeAttribute("aria-current");
-  if (!uploading) {
-    categoryChart?.resize();
-    timeChart?.resize();
+  el("current-view").textContent = routes.get(view);
+  if (moveFocus) {
+    el(view + "-title").focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+  if (view === "alerts") refreshAlerts();
+  if (view === "performance") showPerformance();
+  if (view === "about") showAbout();
+  if (view === "overview") {
+    paintCharts(stats);
+    if (uiConfig) refresh();
   }
 }
 
-function createCharts() {
-  Chart.defaults.color = "#52637a";
-  Chart.defaults.font.family = "system-ui, sans-serif";
-  const grid = { color: "#e8edf3" };
-  const sharedOptions = { responsive: true, maintainAspectRatio: false, animation: false,
-    plugins: { legend: { display: false } } };
-  categoryChart = new Chart(element("category-chart"), {
-    type: "bar",
-    data: { labels: [], datasets: [{ data: [], backgroundColor: ["#0b6d65", "#308b82", "#407db1", "#7064a6"],
-      borderRadius: 5, maxBarThickness: 21 }] },
-    options: { ...sharedOptions, indexAxis: "y", scales: {
-      x: { beginAtZero: true, suggestedMax: 3, ticks: { precision: 0 }, grid },
-      y: { grid: { display: false } }
-    } }
-  });
-  timeChart = new Chart(element("time-chart"), {
-    type: "line",
-    data: { labels: [], datasets: [{ data: [], borderColor: "#16776c", backgroundColor: "#d7ede8",
-      pointRadius: 2.5, pointHoverRadius: 5, tension: .24, fill: true }] },
-    options: { ...sharedOptions, scales: {
-      x: { ticks: { maxTicksLimit: 5, maxRotation: 0 }, grid: { display: false } },
-      y: { beginAtZero: true, suggestedMax: 3, ticks: { precision: 0 }, grid }
-    } }
-  });
+function setTheme(name) {
+  document.documentElement.dataset.theme = name;
+  const light = name === "light";
+  el("theme-toggle").textContent = light ? "Dark mode" : "Light mode";
+  el("theme-toggle").setAttribute("aria-pressed", String(light));
+  restyleCharts(stats);
 }
 
-function updateChart(chart, labels, values) {
-  chart.data.labels = labels;
-  chart.data.datasets[0].data = values;
-  chart.update();
-}
-
-function renderStats(stats) {
-  for (const key of ["total", "normal", "attacks"]) {
-    element(`stat-${key}`).textContent = formatNumber.format(stats[key]);
+function animateCounter(key, target, format = number) {
+  const item = el("stat-" + key);
+  item.classList.remove("skeleton");
+  const last = counter.get(key);
+  if (last?.target === target) return;
+  if (last) cancelAnimationFrame(last.frame);
+  if (target == null) {
+    item.textContent = "—";
+    counter.delete(key);
+    return;
   }
-  element("stat-high").textContent = formatNumber.format(stats.severity.High);
-  for (const level of ["Low", "Medium", "High"]) {
-    element(`severity-${level.toLowerCase()}`).textContent = stats.severity[level];
+  const initial = last?.current ?? 0;
+  const next = { target, current: initial };
+  counter.set(key, next);
+  const start = performance.now();
+  function tick(now) {
+    const time = reduceMotion() ? 1 : Math.min((now - start) / 320, 1);
+    next.current = initial + (target - initial) * (1 - (1 - time) ** 3);
+    item.textContent = format(next.current);
+    if (time < 1) next.frame = requestAnimationFrame(tick);
   }
-  const categories = Object.entries(stats.attack_categories);
-  updateChart(categoryChart, categories.map(([key]) => key), categories.map(([, value]) => value));
-  element("category-chart").setAttribute("aria-label",
-    categories.map(([key, value]) => `${key}: ${value}`).join(", "));
-  const minutes = stats.alerts_over_time.map((bin) => formatClock.format(new Date(bin.minute)));
-  const counts = stats.alerts_over_time.map((bin) => bin.count);
-  updateChart(timeChart, minutes, counts);
-  element("time-chart").setAttribute("aria-label",
-    "Alerts per minute. " + minutes.map((minute, index) => `${minute}: ${counts[index]}`).join(", "));
+  next.frame = requestAnimationFrame(tick);
 }
 
-function addCells(table, values) {
-  const row = table.insertRow();
-  for (const value of values) {
-    const cell = row.insertCell();
-    if (value instanceof HTMLElement) {
-      cell.append(value);
-    } else {
-      cell.textContent = value;
-    }
+function paintStats(current) {
+  el("stats").setAttribute("aria-busy", "false");
+  for (const key of ["total", "normal", "attacks"]) animateCounter(key, current[key], (value) => number(Math.round(value)));
+  animateCounter("high", current.severity.High, (value) => number(Math.round(value)));
+  animateCounter("rate", current.total ? current.attacks / current.total : null, percent);
+  paintCharts(current);
+}
+
+function paintReplay(status) {
+  replay = status;
+  const { phase, processed, total } = status;
+  const running = phase === "running";
+  const paused = phase === "paused";
+  const available = Boolean(health?.replay_ready);
+  const progressBar = el("replay-progress");
+  progressBar.max = total || 1;
+  progressBar.value = processed;
+  const progress = total ? ` · ${number(processed)} of ${number(total)} analysed` : "";
+  const label = !available ? "Replay requires the NSL-KDD test file." : phaseLabel[phase] + progress;
+  if (el("replay-status").textContent !== label) el("replay-status").textContent = label;
+  el("start-replay").textContent = paused ? "Resume" : "Start";
+  el("start-replay").disabled = replayBusy || !available || running;
+  el("pause-replay").disabled = replayBusy || !running;
+  el("stop-replay").disabled = replayBusy || !(running || paused);
+  el("reset-replay").disabled = replayBusy || phase === "idle";
+  el("replay-speed").disabled = replayBusy || !available;
+}
+
+function connectionError(message) {
+  el("connection-error").hidden = !message;
+  el("connection-message").textContent = message;
+  const indicator = el("model-status");
+  indicator.classList.toggle("offline", Boolean(message));
+  indicator.classList.toggle("ready", !message && Boolean(health?.model_ready));
+  indicator.textContent = message ? "Disconnected" : health?.model_ready ? "Models ready" : "Setup required";
+}
+
+async function refresh() {
+  const id = ++refreshId;
+  try {
+    const [latest, currentReplay, feed] = await Promise.all([
+      api("/api/stats"), api("/api/replay"),
+      view === "overview" ? api("/api/alerts?limit=6") : Promise.resolve(null),
+    ]);
+    if (id !== refreshId) return;
+    const changed = latest.total !== stats?.total || latest.attacks !== stats?.attacks;
+    stats = latest;
+    paintStats(latest);
+    paintReplay(currentReplay);
+    if (feed) paintFeed(feed);
+    if (changed && view === "alerts") refreshAlerts();
+    connectionError("");
+  } catch (error) {
+    if (id === refreshId) connectionError(`Live updates are unavailable. ${error.message}`);
   }
 }
 
-async function refreshAlerts() {
-  const request = ++alertRequest;
-  const alerts = await api(`/api/alerts${appliedFilters}`);
-  if (request !== alertRequest) return;
-  const table = element("alerts-body");
-  table.replaceChildren();
-  for (const alert of alerts) {
-    const severity = document.createElement("span");
-    severity.className = `pill ${alert.severity.toLowerCase()}`;
-    severity.textContent = alert.severity;
-    addCells(table, [new Date(alert.created_at).toLocaleString(), severity, alert.category,
-      alert.source === "replay" ? "Replay" : "CSV upload", percentage(alert.confidence)]);
+async function loadSettings() {
+  try {
+    const [settings, readiness] = await Promise.all([api("/api/ui"), api("/api/health")]);
+    uiConfig = settings;
+    health = readiness;
+    const speed = el("replay-speed");
+    const selected = speed.value || String(settings.replay_speeds[0]);
+    const options = settings.replay_speeds.map((value) => {
+      const option = node("option", value + "×");
+      option.value = value;
+      return option;
+    });
+    speed.replaceChildren(...options);
+    speed.value = selected;
+    el("clear-data").disabled = settings.reset_mode === "disabled";
+    el("reset-help").hidden = settings.reset_mode !== "disabled";
+    el("upload-help").textContent = `Use the NSL-KDD headers from the demo file. Up to ${number(settings.upload_rows)} records and ${number(settings.upload_bytes / 1024 ** 2)} MiB per CSV.`;
+    el("submit-upload").disabled = !health.model_ready;
+    setNotice("service-note", !health.model_ready ? "The model bundle is missing. Check MODEL_PATH and restart the server." :
+      health.replay_ready ? "" : "CSV prediction is ready. Mount the NSL-KDD test file to enable replay.");
+    await refresh();
+  } catch (error) {
+    connectionError(`The dashboard could not connect. ${error.message}`);
   }
-  const empty = element("alerts-empty");
-  empty.hidden = alerts.length > 0;
-  empty.textContent = appliedFilters ? "No alerts match these filters." :
-    "No alerts yet. Start the replay or upload a CSV.";
-}
-
-function renderReplay(status) {
-  const running = status.phase === "running";
-  startButton.disabled = running || !replayReady;
-  stopButton.disabled = !running;
-  const progress = `${status.processed} of ${status.total} records analyzed.`;
-  const text = {
-    idle: "Analyzes one stored record every 1.5 seconds.",
-    running: `Running · ${progress}`,
-    stopped: `Stopped · ${progress}`,
-    completed: `Complete · ${progress}`,
-    error: "Replay stopped after an error. Check the terminal log."
-  };
-  const statusLine = element("replay-status");
-  if (statusLine.textContent !== text[status.phase]) statusLine.textContent = text[status.phase];
-}
-
-async function refreshDashboard() {
-  const [stats, replay] = await Promise.all([api("/api/stats"), api("/api/replay")]);
-  renderStats(stats);
-  renderReplay(replay);
-  await refreshAlerts();
 }
 
 async function replayAction(action) {
-  startButton.disabled = true;
-  stopButton.disabled = true;
-  showNotice("");
+  if (replayBusy) return;
+  replayBusy = true;
+  refreshId += 1;
+  if (replay) paintReplay(replay);
   try {
-    const options = { method: "POST" };
-    if (action === "start") {
-      options.headers = { "Content-Type": "application/json" };
-      options.body = JSON.stringify({ count: 24 });
-    }
-    renderReplay(await api(`/api/replay/${action}`, options));
-    await refreshDashboard();
+    const speed = Number(el("replay-speed").value);
+    const body = action === "start" ? { count: uiConfig.replay_count, speed } :
+      action === "speed" ? { speed } : undefined;
+    const response = await post("/api/replay/" + action, body);
+    if (action !== "speed") paintReplay(response);
+    const notices = { pause: "Replay paused.", stop: "Replay stopped.", reset: "Replay progress reset." };
+    if (notices[action]) toast(notices[action]);
   } catch (error) {
-    showNotice(error.message);
-    const status = await api("/api/replay").catch(() => null);
-    if (status) renderReplay(status);
-  }
-}
-
-filterForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const filters = new URLSearchParams();
-  const form = new FormData(filterForm);
-  for (const field of ["severity", "category", "since", "until"]) {
-    const value = form.get(field);
-    if (value) {
-      filters.set(field, field === "since" || field === "until" ? new Date(value).toISOString() : value);
-    }
-  }
-  if (filters.has("since") && filters.has("until") && filters.get("since") > filters.get("until")) {
-    showNotice("Choose an end time after the start time.");
-    return;
-  }
-  showNotice("");
-  appliedFilters = filters.size ? `?${filters}` : "";
-  refreshAlerts().catch((error) => showNotice(error.message));
-});
-
-filterForm.addEventListener("reset", () => {
-  appliedFilters = "";
-  showNotice("");
-  refreshAlerts().catch((error) => showNotice(error.message));
-});
-
-element("upload-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const button = element("submit-upload");
-  const status = element("upload-status");
-  const results = element("upload-results");
-  button.disabled = true;
-  status.classList.remove("error");
-  status.textContent = "Analyzing records…";
-  results.hidden = true;
-  try {
-    const outcome = await api("/api/predict/csv", { method: "POST", body: new FormData(event.currentTarget) });
-    const table = element("results-body");
-    table.replaceChildren();
-    outcome.predictions.forEach((record, index) => {
-      addCells(table, [index + 1, record.prediction, record.category,
-        percentage(record.confidence), percentage(record.category_score)]);
-    });
-    status.textContent = `${formatNumber.format(outcome.count)} records analyzed.`;
-    results.hidden = false;
-    refreshDashboard().catch((error) => showNotice(error.message));
-  } catch (error) {
-    status.classList.add("error");
-    status.textContent = error.message;
+    toast(error.message, "error");
   } finally {
-    button.disabled = false;
+    replayBusy = false;
+    if (replay) paintReplay(replay);
+    await refresh();
   }
-});
-
-async function initialize() {
-  createCharts();
-  showView();
-  const health = await api("/api/health");
-  replayReady = health.replay_ready;
-  const status = element("model-status");
-  status.textContent = health.model_ready ? "Models ready" : "Setup required";
-  status.classList.toggle("ready", health.model_ready);
-  if (!health.model_ready) {
-    showNotice("Train the models with python -m ml.train, then restart the server.");
-  } else if (!replayReady) {
-    showNotice("Download KDDTest+.txt and restart the server to enable replay.");
-  }
-  await refreshDashboard();
-  // Schedule the next refresh only after this one completes.
-  async function poll() {
-    try {
-      await refreshDashboard();
-    } catch (error) {
-      showNotice(error.message);
-    } finally {
-      setTimeout(poll, 1000);
-    }
-  }
-  setTimeout(poll, 1000);
 }
 
-window.addEventListener("hashchange", showView);
-startButton.addEventListener("click", () => replayAction("start"));
-stopButton.addEventListener("click", () => replayAction("stop"));
-initialize().catch((error) => showNotice(error.message));
+function initUpload() {
+  const form = el("upload-form");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = el("submit-upload");
+    const status = el("upload-status");
+    button.disabled = true;
+    status.classList.remove("error");
+    status.textContent = "Analysing connections…";
+    el("upload-results").hidden = true;
+    try {
+      const outcome = await api("/api/predict/csv", { method: "POST", body: new FormData(form) });
+      const table = el("results-body");
+      table.replaceChildren();
+      outcome.predictions.forEach((record, index) => addRow(table, [number(index + 1), record.prediction,
+        record.category, percent(record.confidence), percent(record.category_score)]));
+      status.textContent = `${number(outcome.count)} records analysed.`;
+      el("upload-results").hidden = false;
+      toast("CSV analysis complete.");
+      await refresh();
+    } catch (error) {
+      status.classList.add("error");
+      status.textContent = error.message;
+      toast(error.message, "error");
+    } finally {
+      button.disabled = !health?.model_ready;
+    }
+  });
+}
+
+function initClear() {
+  const dialog = el("clear-dialog");
+  const form = el("clear-form");
+  el("clear-data").addEventListener("click", () => {
+    form.reset();
+    setNotice("clear-error", "");
+    el("password-field").hidden = uiConfig.reset_mode !== "password";
+    dialog.showModal();
+  });
+  el("cancel-clear").addEventListener("click", () => dialog.close());
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    el("confirm-clear").disabled = true;
+    el("cancel-clear").disabled = true;
+    setNotice("clear-error", "");
+    try {
+      const result = await post("/api/data/clear", { confirm: true, password: new FormData(form).get("password") });
+      dialog.close();
+      form.reset();
+      toast(`Cleared ${number(result.predictions)} predictions and ${number(result.alerts)} alerts.`);
+      el("upload-results").hidden = true;
+      el("upload-status").textContent = "";
+      paintFeed([]);
+      await refresh();
+      if (view === "alerts") await refreshAlerts();
+    } catch (error) {
+      if (dialog.open) setNotice("clear-error", error.message);
+      else toast(error.message, "error");
+    } finally {
+      el("confirm-clear").disabled = false;
+      el("cancel-clear").disabled = false;
+    }
+  });
+}
+
+try {
+  setTheme(localStorage.getItem("ctdp-theme") === "light" ? "light" : "dark");
+} catch {
+  setTheme("dark");
+}
+el("theme-toggle").addEventListener("click", () => {
+  const name = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  setTheme(name);
+  try { localStorage.setItem("ctdp-theme", name); } catch { /* Private browser storage may be disabled. */ }
+});
+document.querySelector(".skip-link").addEventListener("click", (event) => {
+  event.preventDefault();
+  el("main").focus();
+});
+window.addEventListener("hashchange", () => selectView(true));
+el("retry-connection").addEventListener("click", loadSettings);
+for (const action of ["start", "pause", "stop", "reset"]) {
+  el(action + "-replay").addEventListener("click", () => replayAction(action));
+}
+el("replay-speed").addEventListener("change", () => replayAction("speed"));
+initAlerts();
+initUpload();
+initClear();
+selectView();
+await loadSettings();
+
+// Wait for the last request before polling again. Fast replay needs a shorter refresh interval.
+async function poll() {
+  if (!replayBusy) await (uiConfig ? refresh() : loadSettings());
+  setTimeout(poll, replay?.phase === "running" ? 550 : 2000);
+}
+setTimeout(poll, 550);

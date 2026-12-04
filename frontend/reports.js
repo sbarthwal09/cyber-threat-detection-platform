@@ -1,0 +1,77 @@
+/** Present the committed benchmark as tables and figures, without recomputing it. */
+import { addRow, api, el, node, number, percent, setNotice } from "./ui.js";
+
+let reportPromise;
+let metrics;
+
+function loadReport() {
+  reportPromise ??= api("/api/metrics").catch((error) => {
+    reportPromise = undefined;
+    throw error;
+  });
+  return reportPromise;
+}
+
+function showTask() {
+  const key = el("metric-task").value;
+  const task = metrics.tasks[key];
+  el("evaluation-context").textContent =
+    `${number(metrics.split.test.rows)} test records · ${key === "binary" ? "Attack-class scores" : "Macro-averaged scores"}`;
+  const table = el("metrics-body");
+  table.replaceChildren();
+  el("auc-header").hidden = key !== "binary";
+  for (const [model, score] of Object.entries(task.test)) {
+    const values = [task.validation[model].f1, score.accuracy, score.precision, score.recall, score.f1];
+    if (key === "binary") values.push(score.roc_auc);
+    const label = node("span", model, model === task.selected_model ? "champion" : "");
+    if (model === task.selected_model) label.append(node("small", " · Selected"));
+    addRow(table, [label, ...values.map((value) => value.toFixed(4))]);
+  }
+  const matrix = el("matrix-image");
+  matrix.src = `/figures/${key}_confusion_matrices.png`;
+  matrix.alt = `${key === "binary" ? "Binary" : "Five-class"} test-set confusion matrices for each model`;
+  const importance = el("importance-image");
+  importance.src = `/figures/${key}_feature_importance.png`;
+  importance.alt = `Feature importance for the selected ${task.selected_model} model`;
+  el("roc-figure").hidden = key !== "binary";
+}
+
+export async function showPerformance() {
+  el("performance-loading").hidden = false;
+  setNotice("performance-error", "");
+  try {
+    metrics = await loadReport();
+    const classes = metrics.deployed_cascade_test.per_class;
+    el("recall-note").textContent =
+      `The deployed detector recognised ${percent(classes.R2L.recall)} of R2L and ${percent(classes.U2R.recall)} of U2R records. Most examples of these two categories were missed or assigned another category.`;
+    showTask();
+    el("performance-content").hidden = false;
+  } catch (error) {
+    setNotice("performance-error", `The benchmark report could not load. ${error.message}`);
+  } finally {
+    el("performance-loading").hidden = true;
+  }
+}
+
+export async function showAbout() {
+  const team = api("/static/team.json").then(({ members }) => {
+    setNotice("team-error", "");
+    el("team-list").replaceChildren(...members.map((member) => node("li", member)));
+  }).catch((error) => setNotice("team-error", error.message));
+  const report = loadReport().then((data) => {
+    const total = Object.values(data.split).reduce((sum, split) => sum + split.rows, 0);
+    el("dataset-summary").textContent = `${data.dataset} contains ${number(total)} connection records with ${number(data.feature_count)} input features each. ${number(data.split.test.rows)} records form the official test split.`;
+    const packages = ["Python", "fastapi", "SQLite", "scikit-learn", "XGBoost"];
+    const names = { fastapi: "FastAPI" };
+    const entries = [
+      ...packages.map((key) => `${names[key] ?? key} ${data.versions[key]}`),
+      "HTML, CSS, JavaScript and Chart.js",
+    ];
+    el("tech-stack").replaceChildren(...entries.map((item) => node("li", item)));
+  }).catch(() => {
+    el("dataset-summary").textContent = "The benchmark details could not load. Open this page again to retry.";
+  });
+  await Promise.all([team, report]);
+}
+
+el("metric-task").addEventListener("change", showTask);
