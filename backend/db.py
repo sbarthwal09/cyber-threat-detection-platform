@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import DateTime, Float, ForeignKey, String, create_engine, event, func, select
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, String, create_engine, delete, event, func, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -43,6 +43,16 @@ class Alert(Base):
     severity: Mapped[str] = mapped_column(String(6))
 
 
+class AlertContext(Base):
+    """Add alert details without changing the schema of previously saved rows."""
+
+    __tablename__ = "alert_context"
+
+    prediction_id: Mapped[int] = mapped_column(ForeignKey("predictions.id", ondelete="CASCADE"), primary_key=True)
+    record: Mapped[dict] = mapped_column(JSON)
+    probabilities: Mapped[dict] = mapped_column(JSON)
+
+
 def open_db(url: str, root: Path):
     """Resolve local database paths consistently and enforce the one-to-one link."""
     parsed = make_url(url)
@@ -70,7 +80,7 @@ def as_iso(value: datetime) -> str:
     return value.isoformat() + "Z"
 
 
-def save_predictions(sessions, rows: list[dict], source: str) -> list[dict]:
+def save_predictions(sessions, rows: list[dict], source: str, details: dict) -> list[dict]:
     """Commit the predictions and their alerts together, or roll back the whole batch."""
     now = stored_utc(datetime.now(UTC))
     with sessions.begin() as db:
@@ -81,7 +91,19 @@ def save_predictions(sessions, rows: list[dict], source: str) -> list[dict]:
             Alert(prediction_id=item.id, created_at=now, severity=SEVERITY[item.category])
             for item in predictions if item.prediction == "Attack"
         ])
+        db.add_all([
+            AlertContext(prediction_id=predictions[index].id, **context)
+            for index, context in details.items()
+        ])
     return [dict(row, id=item.id, created_at=as_iso(now)) for row, item in zip(rows, predictions)]
+
+
+def clear_predictions(sessions) -> dict:
+    """Erase committed observations in a single transaction and report exact counts."""
+    with sessions.begin() as db:
+        alerts = db.execute(delete(Alert)).rowcount
+        predictions = db.execute(delete(Prediction)).rowcount
+    return {"alerts": alerts, "predictions": predictions}
 
 
 def dashboard_stats(db: Session) -> dict:
@@ -118,9 +140,8 @@ def dashboard_stats(db: Session) -> dict:
     }
 
 
-def list_alerts(db: Session, severity, category, since, until, limit: int) -> list[dict]:
-    """Apply optional filters before taking the latest matching alerts."""
-    query = select(Alert, Prediction).join(Prediction)
+def filter_alerts(query, severity, category, since, until):
+    """Apply the same inclusive filters to the legacy list, table, and export."""
     if severity:
         query = query.where(Alert.severity == severity)
     if category:
@@ -129,12 +150,20 @@ def list_alerts(db: Session, severity, category, since, until, limit: int) -> li
         query = query.where(Alert.created_at >= stored_utc(since))
     if until:
         query = query.where(Alert.created_at <= stored_utc(until))
+    return query
+
+
+def alert_summary(alert: Alert, item: Prediction) -> dict:
+    """Keep the legacy row shape consistent across alert views."""
+    return {
+        "id": alert.id, "prediction_id": item.id, "created_at": as_iso(alert.created_at),
+        "severity": alert.severity, "category": item.category, "source": item.source,
+        "confidence": item.confidence,
+    }
+
+
+def list_alerts(db: Session, severity, category, since, until, limit: int) -> list[dict]:
+    """Return the newest results in the legacy array format."""
+    query = filter_alerts(select(Alert, Prediction).join(Prediction), severity, category, since, until)
     rows = db.execute(query.order_by(Alert.created_at.desc(), Alert.id.desc()).limit(limit))
-    return [
-        {
-            "id": alert.id, "prediction_id": item.id, "created_at": as_iso(alert.created_at),
-            "severity": alert.severity, "category": item.category, "source": item.source,
-            "confidence": item.confidence,
-        }
-        for alert, item in rows
-    ]
+    return [alert_summary(alert, item) for alert, item in rows]

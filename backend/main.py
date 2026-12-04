@@ -1,32 +1,55 @@
 """Serve the dashboard, batch prediction, and single-process test-set replay."""
 
 import logging
-import os
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Lock
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 import joblib
-from dotenv import dotenv_values
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field
+from sqlalchemy import text
 
-from backend.csv_input import MAX_UPLOAD_BYTES, parse_csv
-from backend.db import dashboard_stats, list_alerts, open_db, save_predictions
-from backend.replay import Replay
+from backend.alert_views import router as alerts_router
+from backend.config import ROOT, load_settings
+from backend.csv_input import MAX_UPLOAD_BYTES, MAX_UPLOAD_ROWS, parse_csv
+from backend.db import clear_predictions, dashboard_stats, list_alerts, open_db, save_predictions
+from backend.limits import RequestSizeLimit
+from backend.replay import INTERVAL_SECONDS, SPEEDS, Replay
+from backend.scoring import score_with_details
 from ml.data import load_nsl_kdd
-from ml.predict import predict_connections
-
-ROOT = Path(__file__).resolve().parents[1]
 LOGGER = logging.getLogger(__name__)
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 
 class ReplayRequest(BaseModel):
     """Use a bounded prefix of the test file for a timed demo."""
 
     count: int = Field(default=24, ge=1, le=200)
+    speed: Literal[1, 2, 4] | None = None
+
+
+class SpeedRequest(BaseModel):
+    speed: Literal[1, 2, 4]
+
+
+class ClearRequest(BaseModel):
+    confirm: Literal[True]
+    password: str = Field(default="", max_length=1024)
+
+
+def reset_mode(request: Request, password: str) -> str:
+    if password:
+        return "password"
+    if request.client and request.client.host in LOOPBACK and request.url.hostname in LOOPBACK:
+        return "local"
+    return "disabled"
 
 
 def create_app(
@@ -34,10 +57,10 @@ def create_app(
     test_data_path: Path | None = None,
 ) -> FastAPI:
     """Create an app with overridable data paths for local configuration and tests."""
-    config = dotenv_values(ROOT / ".env") | dict(os.environ)
-    db_url = database_url or config.get("DATABASE_URL") or "sqlite:///data/predictions.sqlite3"
-    artifact = model_path or ROOT / (config.get("MODEL_PATH") or "artifacts/best_models.joblib")
-    test_file = test_data_path or ROOT / (config.get("TEST_DATA_PATH") or "data/raw/KDDTest+.txt")
+    config = load_settings()
+    db_url = database_url or config.database_url
+    artifact = model_path or config.model_path
+    test_file = test_data_path or config.test_data_path
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -46,14 +69,22 @@ def create_app(
             LOGGER.warning("Model missing. Run python -m ml.train.")
         rows = load_nsl_kdd(test_file)[0] if test_file.is_file() and bundle else None
         engine, sessions = open_db(db_url, ROOT)
+        write_lock = Lock()
+        LOGGER.info("Loaded model=%s, replay=%s", bool(bundle), rows is not None)
 
         def record(features, source: str) -> list[dict]:
-            decisions = predict_connections(bundle["models"], features)
-            return save_predictions(sessions, decisions.to_dict(orient="records"), source)
+            decisions, details = score_with_details(bundle["models"], features)
+            with write_lock:
+                return save_predictions(sessions, decisions, source, details)
+
+        def clear() -> dict:
+            with write_lock:
+                return clear_predictions(sessions)
 
         app.state.bundle = bundle
         app.state.sessions = sessions
         app.state.record = record
+        app.state.clear = clear
         app.state.replay = Replay(record, rows)
         try:
             yield
@@ -61,8 +92,22 @@ def create_app(
             await app.state.replay.stop()
             engine.dispose()
 
-    app = FastAPI(title="Cyber Threat Detection Platform", lifespan=lifespan)
+    app = FastAPI(title="Cyber Threat Detection Platform", lifespan=lifespan, debug=config.debug)
+    app.add_middleware(RequestSizeLimit)
+    if config.allowed_origins:
+        app.add_middleware(
+            CORSMiddleware, allow_origins=config.allowed_origins,
+            allow_methods=["GET", "POST"], allow_headers=["Content-Type"],
+        )
     app.mount("/static", StaticFiles(directory=ROOT / "frontend"), name="static")
+    app.mount("/figures", StaticFiles(directory=ROOT / "docs" / "figures"), name="figures")
+    app.include_router(alerts_router)
+
+    @app.exception_handler(Exception)
+    async def unexpected_error(request: Request, error: Exception):
+        LOGGER.error("Unhandled request failure for %s", request.url.path, exc_info=error)
+        return JSONResponse({"detail": "The server could not complete the request. Please try again."}, 500)
+
 
     @app.get("/", include_in_schema=False)
     def home():
@@ -79,6 +124,58 @@ def create_app(
             "replay_ready": request.app.state.replay.rows is not None,
             "models": bundle["selected"] if bundle else {},
         }
+
+    @app.get("/health")
+    def readiness(request: Request):
+        """Readiness for container hosts. CSV inference works without replay data."""
+        checks = health(request)
+        try:
+            with request.app.state.sessions() as db:
+                db.execute(text("SELECT 1"))
+        except Exception:
+            LOGGER.exception("Database health check failed")
+            return JSONResponse({"status": "database_unavailable"}, 503)
+        return JSONResponse(checks, 200 if checks["model_ready"] else 503)
+
+    @app.get("/api/metrics")
+    def metrics():
+        """Serve the committed evaluation directly so the UI uses the measured results."""
+        path = ROOT / "docs" / "metrics.json"
+        if not path.is_file():
+            raise HTTPException(404, "The saved evaluation report is unavailable.")
+        return FileResponse(path, media_type="application/json")
+
+    @app.get("/api/ui")
+    def ui_config(request: Request) -> dict:
+        """Expose control settings and limits without exposing the admin secret."""
+        return {
+            "reset_mode": reset_mode(request, config.reset_password),
+            "replay_count": ReplayRequest().count, "replay_interval": INTERVAL_SECONDS,
+            "replay_speeds": SPEEDS, "upload_bytes": MAX_UPLOAD_BYTES,
+            "upload_rows": MAX_UPLOAD_ROWS,
+        }
+
+    @app.post("/api/data/clear")
+    async def clear_data(request: Request, body: ClearRequest) -> dict:
+        """Clear observations after explicit confirmation from the same site."""
+        origin = request.headers.get("origin")
+        if origin and urlsplit(origin).netloc != request.url.netloc:
+            raise HTTPException(403, "Open the dashboard to clear its data.")
+        mode = reset_mode(request, config.reset_password)
+        if mode == "disabled":
+            raise HTTPException(403, "Data clearing is disabled on this host.")
+        if mode == "password" and not secrets.compare_digest(
+            body.password.encode(), config.reset_password.encode()
+        ):
+            raise HTTPException(403, "The admin password is incorrect.")
+        cleared = {}
+
+        def clear():
+            cleared.update(request.app.state.clear())
+
+        await request.app.state.replay.reset(clear)
+        LOGGER.info("Cleared %s predictions and %s alerts", cleared["predictions"], cleared["alerts"])
+        return cleared
 
     @app.get("/api/stats")
     def stats(request: Request) -> dict:
@@ -132,7 +229,7 @@ def create_app(
         """Begin analyzing previously stored test rows at a fixed pace."""
         replay = request.app.state.replay
         try:
-            return replay.start(options.count)
+            return await replay.start(options.count, options.speed)
         except RuntimeError as error:
             raise HTTPException(409, str(error)) from error
         except ValueError as error:
@@ -142,6 +239,18 @@ def create_app(
     async def stop_replay(request: Request) -> dict:
         """Stop the demonstration and retain completed predictions."""
         return await request.app.state.replay.stop()
+
+    @app.post("/api/replay/pause")
+    async def pause_replay(request: Request) -> dict:
+        return await request.app.state.replay.pause()
+
+    @app.post("/api/replay/reset")
+    async def reset_replay(request: Request) -> dict:
+        return await request.app.state.replay.reset()
+
+    @app.post("/api/replay/speed")
+    async def replay_speed(request: Request, options: SpeedRequest) -> dict:
+        return await request.app.state.replay.set_speed(options.speed)
 
     return app
 

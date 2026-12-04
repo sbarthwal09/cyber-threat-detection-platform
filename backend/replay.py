@@ -1,4 +1,4 @@
-"""Feed previously recorded test rows to the same prediction path as uploads."""
+"""Replay stored test rows with cooperative pause, stop, and speed controls."""
 
 import asyncio
 import logging
@@ -8,10 +8,11 @@ import pandas as pd
 
 LOGGER = logging.getLogger(__name__)
 INTERVAL_SECONDS = 1.5
+SPEEDS = (1, 2, 4)
 
 
 class Replay:
-    """Track one cooperative replay task within the single demo server process."""
+    """Track the cursor in one server process and finish writes before changing state."""
 
     def __init__(self, record: Callable, rows: pd.DataFrame | None):
         self.record = record
@@ -19,47 +20,81 @@ class Replay:
         self.phase = "idle"
         self.processed = 0
         self.total = 0
+        self.speed = 1
         self.task = None
-        self.stop_requested = asyncio.Event()
+        self.changed = asyncio.Event()
+        self.command_lock = asyncio.Lock()
 
     def status(self) -> dict:
-        """Return replay progress without including raw connection data."""
+        """Keep the existing replay response shape for all control routes."""
         return {"phase": self.phase, "processed": self.processed, "total": self.total}
 
-    def start(self, count: int) -> dict:
-        """Start from the first official test row and reject overlapping runs."""
-        if self.phase == "running":
-            raise RuntimeError("A replay is already running.")
-        if self.rows is None:
-            raise ValueError("Replay data or models are unavailable.")
-        self.stop_requested.clear()
-        self.total = min(count, len(self.rows))
-        self.processed = 0
-        self.phase = "running"
-        self.task = asyncio.create_task(self.run())
-        return self.status()
+    async def start(self, count: int, speed: int | None = None) -> dict:
+        """Resume at the paused cursor, or start a fresh run from the first row."""
+        async with self.command_lock:
+            if self.phase == "running":
+                raise RuntimeError("A replay is already running.")
+            if self.rows is None:
+                raise ValueError("Replay data or models are unavailable.")
+            if self.phase != "paused":
+                self.total = min(count, len(self.rows))
+                self.processed = 0
+            if speed is not None:
+                self.speed = speed
+            self.phase = "running"
+            self.task = asyncio.create_task(self.run())
+            return self.status()
 
     async def run(self) -> None:
-        """Perform blocking inference off the event loop and use a stop-aware timer."""
+        """Infer off the event loop and wake the timer when a control changes."""
         try:
-            for index in range(self.total):
-                if self.stop_requested.is_set():
-                    break
+            while self.phase == "running" and self.processed < self.total:
+                index = self.processed
                 await asyncio.to_thread(self.record, self.rows.iloc[[index]], "replay")
                 self.processed += 1
-                if self.processed < self.total:
+                if self.processed == self.total:
+                    self.phase = "completed"
+                    break
+                while self.phase == "running":
+                    self.changed.clear()
                     try:
-                        await asyncio.wait_for(self.stop_requested.wait(), INTERVAL_SECONDS)
+                        await asyncio.wait_for(self.changed.wait(), INTERVAL_SECONDS / self.speed)
                     except TimeoutError:
-                        pass
-            self.phase = "completed" if self.processed == self.total else "stopped"
+                        break
         except Exception:
             LOGGER.exception("Replay failed")
             self.phase = "error"
 
-    async def stop(self) -> dict:
-        """Wait for an in-flight database write so no row arrives after a stop response."""
-        if self.phase == "running":
-            self.stop_requested.set()
+    async def _halt(self, phase: str) -> dict:
+        """Drain a row in flight before another control can take the cursor."""
+        if self.phase in {"running", "paused"}:
+            self.phase = phase
+            self.changed.set()
             await self.task
         return self.status()
+
+    async def pause(self) -> dict:
+        async with self.command_lock:
+            if self.phase == "running":
+                return await self._halt("paused")
+            return self.status()
+
+    async def stop(self) -> dict:
+        async with self.command_lock:
+            return await self._halt("stopped")
+
+    async def reset(self, clear=None) -> dict:
+        """Reset progress and optionally clear the database before allowing a fresh run."""
+        async with self.command_lock:
+            await self._halt("stopped")
+            if clear is not None:
+                await asyncio.to_thread(clear)
+            self.phase = "idle"
+            self.processed = self.total = 0
+            return self.status()
+
+    async def set_speed(self, speed: int) -> dict:
+        async with self.command_lock:
+            self.speed = speed
+            self.changed.set()
+            return {"speed": self.speed}
