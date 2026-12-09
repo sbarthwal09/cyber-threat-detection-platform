@@ -34,6 +34,18 @@ function showTask() {
   importance.src = `/figures/${key}_feature_importance.png`;
   importance.alt = `Feature importance for the selected ${task.selected_model} model`;
   el("roc-figure").hidden = key !== "binary";
+  const thresholds = metrics.validation_attack_thresholds;
+  el("threshold-report").hidden = key !== "binary" || !thresholds?.length;
+  if (!el("threshold-report").hidden) {
+    el("threshold-context").textContent = `Compared with the deployed 0.50 cutoff on ${number(metrics.split.validation.rows)} validation records.`;
+    const body = el("threshold-body");
+    body.replaceChildren();
+    for (const row of thresholds) {
+      addRow(body, [row.threshold.toFixed(2), number(row.missed_attacks), number(row.false_alerts),
+        number(row.additional_attacks), number(row.additional_false_alerts),
+        row.false_alerts_per_additional_attack?.toFixed(2) ?? "—"]);
+    }
+  }
 }
 
 export async function showPerformance() {

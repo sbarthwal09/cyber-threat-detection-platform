@@ -19,7 +19,7 @@ from threadpoolctl import threadpool_limits
 
 from ml.data import BINARY_CLASSES, CATEGORIES, FEATURES, load_nsl_kdd
 from ml.download import RAW, FILES
-from ml.evaluate import save_confusion_matrices, save_importance, save_roc, score_predictions
+from ml.evaluate import compare_attack_thresholds, save_confusion_matrices, save_importance, save_roc, score_predictions
 from ml.predict import predict_connections
 from ml.preprocess import make_preprocessor
 
@@ -125,7 +125,21 @@ def results_markdown(report: dict) -> str:
         f"test accuracy is {cascade['accuracy']:.4f} and macro F1 is {cascade['f1']:.4f}.",
         "See the standalone results above for performance of the five-class model by itself.", "",
     ])
-    return "\n".join(lines)
+    lines.extend([
+        "## Binary attack thresholds on validation data", "",
+        f"Based on {report['split']['validation']['rows']:,} held-out training records. "
+        "The 0.50 row uses the deployed decision rule (ties go to Normal). "
+        "Each lower cutoff counts attack scores strictly above that cutoff. "
+        "Additional counts are relative to the deployed rule.", "",
+        "| Cutoff | Missed attacks | False alerts | Additional attacks detected | Additional false alerts | Extra false alerts per additional attack |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ])
+    for row in report["validation_attack_thresholds"]:
+        ratio = row["false_alerts_per_additional_attack"]
+        cost = "—" if ratio is None else f"{ratio:.2f}"
+        lines.append(f"| {row['threshold']:.2f} | {row['missed_attacks']} | {row['false_alerts']} "
+                     f"| {row['additional_attacks']} | {row['additional_false_alerts']} | {cost} |")
+    return "\n".join(lines) + "\n"
 
 
 def train() -> None:
@@ -196,6 +210,9 @@ def train() -> None:
         "versions": versions,
         "tasks": {task: fitted["report"] for task, fitted in tasks.items()},
         "deployed_cascade_test": cascade,
+        "validation_attack_thresholds": compare_attack_thresholds(
+            encode_labels(val_categories, BINARY_CLASSES), models["binary"].predict_proba(val_x)
+        ),
         "demo_upload_test_rows_one_based": [int(index) + 1 for index in demo_indices],
     }
     DOCS.joinpath("metrics.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

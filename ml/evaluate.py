@@ -52,6 +52,27 @@ def score_predictions(truth, probabilities, classes: list[str], *, predictions=N
     return scores
 
 
+def compare_attack_thresholds(truth, probabilities) -> list[dict]:
+    """Compare lower cutoffs with the deployed binary argmax on validation rows."""
+    attack = np.asarray(truth) == 1
+    baseline = probabilities.argmax(axis=1) == 1
+    rows = []
+    for threshold in (0.50, 0.40, 0.30, 0.20, 0.10):
+        detected = baseline if threshold == 0.50 else probabilities[:, 1] > threshold
+        additional = detected & ~baseline
+        gained = int((additional & attack).sum())
+        extra_false = int((additional & ~attack).sum())
+        rows.append({
+            "threshold": threshold,
+            "missed_attacks": int((~detected & attack).sum()),
+            "false_alerts": int((detected & ~attack).sum()),
+            "additional_attacks": gained,
+            "additional_false_alerts": extra_false,
+            "false_alerts_per_additional_attack": extra_false / gained if gained else None,
+        })
+    return rows
+
+
 def save_confusion_matrices(results: dict, classes: list[str], path: Path) -> None:
     """Show both row-normalized color and raw counts so rare classes remain visible."""
     figure, axes = plt.subplots(2, 2, figsize=(10, 8), layout="constrained")

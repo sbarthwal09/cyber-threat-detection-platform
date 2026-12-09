@@ -49,12 +49,59 @@ function parameters(includePage) {
   return params;
 }
 
+function markSort() {
+  for (const button of document.querySelectorAll("[data-sort]")) {
+    const header = button.parentElement;
+    if (button.dataset.sort === sort) header.setAttribute("aria-sort", order === "asc" ? "ascending" : "descending");
+    else header.removeAttribute("aria-sort");
+  }
+}
+
+export function restoreAlertView(params) {
+  query = new URLSearchParams();
+  for (const field of filters.querySelectorAll("[name]")) {
+    let value = params.get(field.name) ?? "";
+    if (value && field.type === "datetime-local") {
+      const date = new Date(value);
+      if (!Number.isFinite(date.getTime())) value = "";
+      else {
+        const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+        field.value = local.toISOString().slice(0, 16);
+        query.set(field.name, date.toISOString());
+        continue;
+      }
+    }
+    if (field.maxLength > 0) value = value.slice(0, field.maxLength);
+    field.value = value;
+    if (field.value) query.set(field.name, field.value);
+  }
+  sort = [...document.querySelectorAll("[data-sort]")].some(b => b.dataset.sort === params.get("sort"))
+    ? params.get("sort") : "time";
+  order = params.get("order") === "asc" ? "asc" : "desc";
+  page = Number(params.get("page"));
+  if (!Number.isInteger(page) || page < 1 || page > 100000000) page = 1;
+  markSort();
+  document.querySelector('nav [data-view="alerts"]').hash = location.hash;
+}
+
+function updateAlertView() {
+  const params = parameters(true);
+  history.pushState(null, "", "#alerts?" + params);
+  document.querySelector('nav [data-view="alerts"]').hash = location.hash;
+  markSort();
+  refreshAlerts();
+}
+
 export async function refreshAlerts() {
   const request = ++requestId;
   try {
     const result = await api("/api/alerts/page?" + parameters(true));
     if (request !== requestId) return;
-    page = result.page;
+    if (page !== result.page && location.hash.startsWith("#alerts")) {
+      page = result.page;
+      history.replaceState(null, "", "#alerts?" + parameters(true));
+      document.querySelector('nav [data-view="alerts"]').hash = location.hash;
+    }
     setNotice("alerts-error", "");
     el("alerts-loading").hidden = true;
     el("export-alerts").disabled = result.total === 0;
@@ -124,7 +171,8 @@ async function showAlert(id) {
     header.append(severityPill(alert.severity), node("strong", alert.category));
     body.replaceChildren(header, node("p", alert.severity_reason), detailList([
       ["Timestamp", dateTime(alert.created_at)], ["Source", sourceName(alert.source)],
-      ["Predicted category", alert.category], ["Binary confidence", percent(alert.confidence)],
+      ["Attack confidence", percent(alert.confidence)], ["Predicted category", alert.category],
+      ["Category score", percent(alert.category_score ?? alert.probabilities?.multiclass?.[alert.category])],
     ]));
     if (!alert.probabilities || !alert.record) {
       body.append(node("h3", "Recorded context"),
@@ -178,24 +226,22 @@ export function initAlerts() {
     }
     query = next;
     page = 1;
-    refreshAlerts();
+    updateAlertView();
   });
   filters.addEventListener("reset", () => {
     query = new URLSearchParams();
     page = 1;
-    refreshAlerts();
+    updateAlertView();
   });
   for (const button of document.querySelectorAll("[data-sort]")) {
     button.addEventListener("click", () => {
       order = sort === button.dataset.sort && order === "asc" ? "desc" : "asc";
       sort = button.dataset.sort;
-      for (const header of el("alerts-table").querySelectorAll("[aria-sort]")) header.removeAttribute("aria-sort");
-      button.parentElement.setAttribute("aria-sort", order === "asc" ? "ascending" : "descending");
       page = 1;
-      refreshAlerts();
+      updateAlertView();
     });
   }
-  el("previous-page").addEventListener("click", () => { page = Math.max(1, page - 1); refreshAlerts(); });
-  el("next-page").addEventListener("click", () => { page += 1; refreshAlerts(); });
+  el("previous-page").addEventListener("click", () => { page = Math.max(1, page - 1); updateAlertView(); });
+  el("next-page").addEventListener("click", () => { page += 1; updateAlertView(); });
   el("export-alerts").addEventListener("click", exportAlerts);
 }

@@ -51,20 +51,20 @@ Start with the README. Follow one row from `ml/data.py` through `ml/preprocess.p
 
 - **`frontend/index.html`** Holds the five page sections, accessible form controls, progress bar, chart canvases, drawers and the confirmation dialog. One FastAPI response delivers the UI.
 - **`frontend/styles.css`** Defines the shared design tokens, themes, responsive grids, badges, animations, focus indicators, loading skeletons, and print rules.
-- **`frontend/app.js`** Shows views based on the URL fragment, stores the theme, polls the APIs, animates totals, and runs replay, upload, and clear-data actions.
-- **`frontend/alerts.js`** renders and updates the feed, filtered table and detail drawer, and downloads the filtered CSV.
-- **`frontend/charts.js`** converts live statistics to Chart.js charts and accessible summaries, and uses the app's theme colours.
-- **`frontend/reports.js`** presents the real benchmark table and figures and populates the About page from the committed report and team settings.
+- **`frontend/js/app.js`** Shows views based on the URL fragment, stores the theme, polls the APIs, animates totals, and runs replay, upload, and clear-data actions.
+- **`frontend/js/alerts.js`** renders and updates the feed, filtered table and detail drawer, and downloads the filtered CSV.
+- **`frontend/js/charts.js`** converts live statistics to Chart.js charts and accessible summaries, and uses the app's theme colours.
+- **`frontend/js/reports.js`** presents the real benchmark table and figures and populates the About page from the committed report and team settings.
 - **`frontend/team.json`** lists the editable placeholder names shown on About.
-- **`frontend/ui.js`** shares small API, formatting, toast and DOM helpers across the page modules.
+- **`frontend/js/ui.js`** shares small API, formatting, toast and DOM helpers across the page modules.
 - **`frontend/vendor/chart.umd.js`** is the versioned Chart.js browser distribution. Serving it locally lets the dashboard draw its charts without a CDN. [Chart.js](https://www.chartjs.org/)
 - **`frontend/vendor/chart.LICENSE.md`** contains the MIT license distributed with Chart.js and applies to the vendored browser library.
 
 ## Documentation and results
 
-- **`docs/LEARNING_GUIDE.md`** introduces intrusion detection, the attack categories, the 41 features, the models, and evaluation through plain-language examples.
-- **`docs/FILE_GUIDE.md`** describes the project files and shows which parts of the code pass data to one another.
-- **`docs/PROJECT_FACTS.md`** records the architecture, real benchmark values, stack, endpoints, limitations, and 15 viva questions with answers.
+- **`docs/guides/LEARNING_GUIDE.md`** introduces intrusion detection, the attack categories, the 41 features, the models, and evaluation through plain-language examples.
+- **`docs/guides/FILE_GUIDE.md`** describes the project files and shows which parts of the code pass data to one another.
+- **`docs/guides/PROJECT_FACTS.md`** records the architecture, real benchmark values, stack, endpoints, limitations, and 15 viva questions with answers.
 - **`docs/results.md`** is the generated comparison table for both independent tasks and a summary of dashboard cascade performance.
 - **`docs/metrics.json`** contains full-precision metrics, confusion matrices, per-class scores, split counts, dataset hashes, dependency versions, and held-out row numbers used by the sample CSV.
 - **`docs/figures/binary_confusion_matrices.png`** shows each binary model's true and predicted labels, with counts overlaid on row-normalized colors.
@@ -73,8 +73,8 @@ Start with the README. Follow one row from `ml/data.py` through `ml/preprocess.p
 - **`docs/figures/binary_feature_importance.png`** displays the 15 most important original fields for the selected binary model, summing one-hot columns by original field.
 - **`docs/figures/multiclass_feature_importance.png`** repeats the grouped top-15 view for the selected five-class model.
 
-- **`docs/DEPLOYMENT.md`** walks through Docker, Render and Railway setup, runtime configuration, verification and persistence limits.
-- **`docs/UI_GUIDE.md`** explains the five views, their data sources and replay and alert behaviour in plain language for the viva.
+- **`docs/guides/DEPLOYMENT.md`** walks through Docker, Render and Railway setup, runtime configuration, verification and persistence limits.
+- **`docs/guides/UI_GUIDE.md`** explains the five views, their data sources and replay and alert behaviour in plain language for the viva.
 
 ## Tests
 

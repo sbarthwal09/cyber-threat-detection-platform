@@ -33,3 +33,15 @@ Selected on validation F1 as **XGBoost**.
 The binary decision gates the category displayed by the app. Its five-category
 test accuracy is 0.7877 and macro F1 is 0.5457.
 See the standalone results above for performance of the five-class model by itself.
+
+## Binary attack thresholds on validation data
+
+Based on 25,195 held-out training records. The 0.50 row uses the deployed decision rule (ties go to Normal). Each lower cutoff counts attack scores strictly above that cutoff. Additional counts are relative to the deployed rule.
+
+| Cutoff | Missed attacks | False alerts | Additional attacks detected | Additional false alerts | Extra false alerts per additional attack |
+| --- | --- | --- | --- | --- | --- |
+| 0.50 | 18 | 11 | 0 | 0 | — |
+| 0.40 | 14 | 12 | 4 | 1 | 0.25 |
+| 0.30 | 12 | 17 | 6 | 6 | 1.00 |
+| 0.20 | 11 | 30 | 7 | 19 | 2.71 |
+| 0.10 | 7 | 50 | 11 | 39 | 3.55 |

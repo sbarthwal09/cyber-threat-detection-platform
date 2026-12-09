@@ -9,3 +9,4 @@ shared/
 data/*.sqlite3*
 data/raw/*
 artifacts/*.tmp
+.joblib

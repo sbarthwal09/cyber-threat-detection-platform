@@ -14,7 +14,7 @@ docker run --rm -p 127.0.0.1:3000:3000 \
   cyber-threat-dashboard
 ```
 
-Open `http://127.0.0.1:3000/`. The named volume keeps the SQLite database and the optional test file across containers. If the test file is missing, startup fetches the official test split from the checksum-pinned mirror. If that fetch fails, CSV classification stays available and the dashboard explains how to enable replay. [Dataset source and checksums](../data/README.md)
+Open `http://127.0.0.1:3000/`. The named volume keeps the SQLite database and the optional test file across containers. If the test file is missing, startup fetches the official test split from the checksum-pinned mirror. If that fetch fails, CSV classification stays available and the dashboard explains how to enable replay. [Dataset source and checksums](../../data/README.md)
 
 With restricted network access, download `KDDTest+.txt` manually using the data guide and mount it read-only. Add these options before the image name, leaving out `DOWNLOAD_REPLAY_DATA=true`:
 

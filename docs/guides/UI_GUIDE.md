@@ -14,9 +14,9 @@ The dashboard is one HTML page with five views. Selecting a sidebar link changes
 
 ## How the code fits together
 
-`frontend/index.html` holds semantic markup for all five views, both dialogs and the loading states. `frontend/styles.css` defines design tokens, mobile layout, light and dark colours, motion and print rules. `frontend/app.js` shows the selected view, remembers the theme using local storage, updates replay and counters, submits CSVs, and confirms data clearing.
+`frontend/index.html` holds semantic markup for all five views, both dialogs and the loading states. `frontend/styles.css` defines design tokens, mobile layout, light and dark colours, motion and print rules. `frontend/js/app.js` shows the selected view, remembers the theme using local storage, updates replay and counters, submits CSVs, and confirms data clearing.
 
-`frontend/ui.js` provides the shared API and DOM helpers. It inserts dynamic text using `textContent`. `frontend/charts.js` converts API data to Chart.js datasets, redraws only changed values and restyles the plots on theme changes. `frontend/alerts.js` manages the feed, table query, filters, sorting, export and detail drawer. `frontend/reports.js` reads the saved evaluation and builds the performance and About views.
+`frontend/js/ui.js` provides the shared API and DOM helpers. It inserts dynamic text using `textContent`. `frontend/js/charts.js` converts API data to Chart.js datasets, redraws only changed values and restyles the plots on theme changes. `frontend/js/alerts.js` manages the feed, table query, filters, sorting, export and detail drawer. `frontend/js/reports.js` reads the saved evaluation and builds the performance and About views.
 
 ## Explain it in the viva
 

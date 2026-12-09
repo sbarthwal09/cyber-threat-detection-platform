@@ -124,6 +124,7 @@ def alert_detail(request: Request, alert_id: int) -> dict:
         alert, prediction, context = row
         return {
             **alert_summary(alert, prediction), "severity_reason": SEVERITY_REASON[prediction.category],
+            "category_score": prediction.category_score,
             "record": context.record if context else None,
             "probabilities": context.probabilities if context else None,
         }

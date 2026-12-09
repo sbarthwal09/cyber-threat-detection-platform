@@ -6,7 +6,7 @@
   <title>Cyber Threat Detection Platform</title>
   <link rel="stylesheet" href="/static/styles.css">
   <script defer src="/static/vendor/chart.umd.js"></script>
-  <script type="module" src="/static/app.js"></script>
+  <script type="module" src="/static/js/app.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -138,7 +138,7 @@
                   <th scope="col"><button type="button" data-sort="severity" aria-label="Sort by severity">Severity</button></th>
                   <th scope="col"><button type="button" data-sort="category" aria-label="Sort by category">Category</button></th>
                   <th scope="col"><button type="button" data-sort="source" aria-label="Sort by source">Source</button></th>
-                  <th scope="col"><button type="button" data-sort="confidence" aria-label="Sort by binary confidence">Binary confidence</button></th>
+                  <th scope="col"><button type="button" data-sort="confidence" aria-label="Sort by attack confidence">Attack confidence</button></th>
                   <th scope="col"><span class="sr-only">Alert details</span></th>
                 </tr></thead>
                 <tbody id="alerts-body"></tbody>
@@ -199,6 +199,15 @@
                 <table>
                   <thead><tr><th scope="col">Model</th><th scope="col">Validation F1</th><th scope="col">Accuracy</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th><th id="auc-header" scope="col">ROC-AUC</th></tr></thead>
                   <tbody id="metrics-body"></tbody>
+                </table>
+              </div>
+            </section>
+            <section id="threshold-report" class="card" hidden>
+              <div class="card-heading"><h2>Attack threshold tradeoffs</h2><p id="threshold-context"></p></div>
+              <div class="table-wrap" tabindex="0" aria-label="Validation threshold comparison">
+                <table>
+                  <thead><tr><th scope="col">Cutoff</th><th scope="col">Missed attacks</th><th scope="col">False alerts</th><th scope="col">Extra attacks detected</th><th scope="col">Extra false alerts</th><th scope="col">Extra false alerts per extra detection</th></tr></thead>
+                  <tbody id="threshold-body"></tbody>
                 </table>
               </div>
             </section>

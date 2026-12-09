@@ -1010,5 +1010,47 @@
     4,
     62,
     2037
+  ],
+  "validation_attack_thresholds": [
+    {
+      "threshold": 0.5,
+      "missed_attacks": 18,
+      "false_alerts": 11,
+      "additional_attacks": 0,
+      "additional_false_alerts": 0,
+      "false_alerts_per_additional_attack": null
+    },
+    {
+      "threshold": 0.4,
+      "missed_attacks": 14,
+      "false_alerts": 12,
+      "additional_attacks": 4,
+      "additional_false_alerts": 1,
+      "false_alerts_per_additional_attack": 0.25
+    },
+    {
+      "threshold": 0.3,
+      "missed_attacks": 12,
+      "false_alerts": 17,
+      "additional_attacks": 6,
+      "additional_false_alerts": 6,
+      "false_alerts_per_additional_attack": 1.0
+    },
+    {
+      "threshold": 0.2,
+      "missed_attacks": 11,
+      "false_alerts": 30,
+      "additional_attacks": 7,
+      "additional_false_alerts": 19,
+      "false_alerts_per_additional_attack": 2.7142857142857144
+    },
+    {
+      "threshold": 0.1,
+      "missed_attacks": 7,
+      "false_alerts": 50,
+      "additional_attacks": 11,
+      "additional_false_alerts": 39,
+      "false_alerts_per_additional_attack": 3.5454545454545454
+    }
   ]
 }

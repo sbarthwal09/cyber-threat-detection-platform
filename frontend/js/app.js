@@ -1,5 +1,5 @@
 /** Route between views, poll live data, and coordinate dashboard actions. */
-import { initAlerts, paintFeed, refreshAlerts } from "./alerts.js";
+import { initAlerts, paintFeed, refreshAlerts, restoreAlertView } from "./alerts.js";
 import { paintCharts, restyleCharts } from "./charts.js";
 import { showAbout, showPerformance } from "./reports.js";
 import { addRow, api, el, node, number, percent, post, reduceMotion, setNotice, toast } from "./ui.js";
@@ -17,7 +17,7 @@ let refreshId = 0;
 let replayBusy = false;
 
 function selectView(moveFocus = false) {
-  const hash = location.hash.slice(1);
+  const [hash, parameters] = location.hash.slice(1).split("?");
   view = routes.has(hash) ? hash : "overview";
   for (const section of document.querySelectorAll(".view")) section.hidden = section.id !== view;
   for (const link of document.querySelectorAll("nav [data-view]")) {
@@ -29,7 +29,10 @@ function selectView(moveFocus = false) {
     el(view + "-title").focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
-  if (view === "alerts") refreshAlerts();
+  if (view === "alerts") {
+    restoreAlertView(new URLSearchParams(parameters));
+    refreshAlerts();
+  }
   if (view === "performance") showPerformance();
   if (view === "about") showAbout();
   if (view === "overview") {

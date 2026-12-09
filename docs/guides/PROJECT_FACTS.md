@@ -32,7 +32,7 @@ flowchart LR
 
 ## Dataset and preprocessing
 
-**NSL-KDD** contains **148,517** connection records across the official 125,973-row `KDDTrain+.txt` and 22,544-row `KDDTest+.txt`. The Canadian Institute for Cybersecurity at the University of New Brunswick publishes the dataset. The project fetched the two files from a pinned mirror and verified their SHA-256 hashes. [Official dataset page](https://www.unb.ca/cic/datasets/nsl.html) · [Mirror and file hashes](../data/README.md) · [Dataset paper](https://ieeexplore.ieee.org/document/5356528)
+**NSL-KDD** contains **148,517** connection records across the official 125,973-row `KDDTrain+.txt` and 22,544-row `KDDTest+.txt`. The Canadian Institute for Cybersecurity at the University of New Brunswick publishes the dataset. The project fetched the two files from a pinned mirror and verified their SHA-256 hashes. [Official dataset page](https://www.unb.ca/cic/datasets/nsl.html) · [Mirror and file hashes](../../data/README.md) · [Dataset paper](https://ieeexplore.ieee.org/document/5356528)
 
 | Dataset split | Total | Normal | DoS | Probe | R2L | U2R |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -46,7 +46,7 @@ Cleaning checks field names and values. The model pipelines fit one-hot encoding
 
 ## Model comparison
 
-Validation F1 selected both XGBoost pipelines even though the Decision Tree had the highest binary F1 on the official test set. Binary precision, recall and F1 refer to Attack. Five-class precision, recall and F1 are macro averages. [Full-precision metrics](metrics.json)
+Validation F1 selected both XGBoost pipelines even though the Decision Tree had the highest binary F1 on the official test set. Binary precision, recall and F1 refer to Attack. Five-class precision, recall and F1 are macro averages. [Full-precision metrics](../metrics.json)
 
 ### Binary classification
 
@@ -100,11 +100,11 @@ See the standalone results above for performance of the five-class model by itse
 
 ## Generated figures
 
-- [Binary confusion matrices](figures/binary_confusion_matrices.png)
-- [Five-class confusion matrices](figures/multiclass_confusion_matrices.png)
-- [Binary ROC curves](figures/binary_roc.png)
-- [Binary XGBoost feature importance](figures/binary_feature_importance.png)
-- [Five-class XGBoost feature importance](figures/multiclass_feature_importance.png)
+- [Binary confusion matrices](../figures/binary_confusion_matrices.png)
+- [Five-class confusion matrices](../figures/multiclass_confusion_matrices.png)
+- [Binary ROC curves](../figures/binary_roc.png)
+- [Binary XGBoost feature importance](../figures/binary_feature_importance.png)
+- [Five-class XGBoost feature importance](../figures/multiclass_feature_importance.png)
 
 ## API endpoints
 
