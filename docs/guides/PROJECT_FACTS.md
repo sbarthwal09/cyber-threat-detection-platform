@@ -174,4 +174,4 @@ The server adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, 
 12. **What does the binary winner's confusion matrix say?** It correctly detected 8,726 attacks, missed 4,107 attacks, correctly accepted 9,436 normal records, and flagged 275 normal records.
 13. **What is ROC-AUC?** It summarizes how well the model ranks attacks above normal rows across thresholds. The binary XGBoost ROC-AUC was 0.9635.
 14. **How is an alert created and assigned severity?** A binary Attack creates one linked alert. The selected attack category sets severity. Probe is Low, DoS is Medium, and R2L and U2R are High.
-15. **What makes the alerts appear live?** A background task sends one stored test row through inference every 1.5 seconds, and the dashboard polls SQLite-backed API responses.
+15. **What makes the alerts appear live?** A background task sends one stored test row through inference at a configurable pace (1.5 seconds by default), and the dashboard polls the SQLite-backed API responses.
