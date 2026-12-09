@@ -89,6 +89,10 @@ Start with the README. Follow one row from `ml/data.py` through `ml/preprocess.p
 - **`docs/guides/DEPLOYMENT.md`** walks through Docker, Compose, Render and Railway setup, runtime configuration, verification and persistence limits.
 - **`docs/guides/UI_GUIDE.md`** explains the five views, their data sources and replay and alert behaviour in plain language for the viva.
 - **`docs/screenshots/`** holds the dashboard screenshots embedded in the README.
+- **`docs/report/Cyber_Threat_Detection_Platform_Report.docx`** is the editable 29-page project report, and the matching `.pdf` is the print preview.
+- **`docs/report/build_report.py`** rebuilds the report from the university synopsis template, the screenshots and the generated diagrams.
+- **`docs/report/assets/make_diagrams.py`** regenerates the architecture and replay state diagrams in the same folder.
+- **`docs/report/README.md`** documents report regeneration and the fields that need editing before submission.
 - **`docs/calibration.md`** reports how well the displayed model scores match observed frequencies and how to interpret them.
 - **`docs/figures/calibration.png`** plots the reliability comparison used by that report.
 - **`docs/stability.md`** records the five-fold spread for the selected models.

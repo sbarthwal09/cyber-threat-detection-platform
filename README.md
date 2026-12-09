@@ -4,7 +4,7 @@ A network intrusion detection minor project by **CSE4-G11, Uttaranchal Universit
 
 ![Dashboard overview](docs/screenshots/overview.png)
 
-[Alerts](docs/screenshots/alerts.png) · [Alert detail](docs/screenshots/alert-detail.png) · [Model performance](docs/screenshots/performance.png) · [About](docs/screenshots/about.png)
+[Alerts](docs/screenshots/alerts.png) · [Alert detail](docs/screenshots/alert-detail.png) · [Model performance](docs/screenshots/performance.png) · [About](docs/screenshots/about.png) · [Project report](docs/report/Cyber_Threat_Detection_Platform_Report.docx) · [PDF](docs/report/Cyber_Threat_Detection_Platform_Report.pdf)
 
 ## Run locally
 
@@ -31,7 +31,7 @@ python -m pip install -r requirements-dev.txt
 ./run.sh
 ```
 
-`requirements.txt` installs only what the server needs; `requirements-dev.txt` adds training figures, tests, and Ruff. [requirements.lock](requirements.lock) is the resolved universal snapshot for reproducible installs.
+`requirements.txt` installs only what the server needs; `requirements-dev.txt` adds training figures, tests, Ruff, and the report builder. [requirements.lock](requirements.lock) is the resolved universal snapshot for reproducible installs.
 
 ### Try the dashboard
 
@@ -49,6 +49,10 @@ ruff check .          # lint and import order
 ```
 
 The CI workflow runs both commands on Ubuntu and Windows with Python 3.11. [Test suite](tests/)
+
+## Project report
+
+The compiled 29-page report is in [docs/report/](docs/report): [DOCX](docs/report/Cyber_Threat_Detection_Platform_Report.docx) for editing and [PDF](docs/report/Cyber_Threat_Detection_Platform_Report.pdf) for printing. It uses the university synopsis template, the dashboard screenshots and the measured results. Regeneration instructions and the fields that need editing before submission are in [docs/report/README.md](docs/report/README.md).
 
 
 ## Reproduce the ML results
@@ -112,11 +116,11 @@ Use UTF-8 and the 41 feature names on the first row of `data/demo_upload.csv`. C
 | `frontend/` | Dashboard HTML and CSS, JavaScript modules in `js/`, vendored Chart.js, and About page names in `team.json` |
 | `ml/` | Dataset loading, preprocessing, training, evaluation, calibration, and prediction |
 | `artifacts/` and `data/` | Trained model, demo CSV, downloaded datasets, and local database |
-| `docs/` | Benchmark results, metrics, figures, screenshots, and project guides in `guides/` |
+| `docs/` | Benchmark results, metrics, figures, screenshots, guides in `guides/`, and the compiled project report in `report/` |
 | `tests/` | API, preprocessing, configuration, and schema tests |
 | `.github/` | CI workflow for linting and tests on Ubuntu and Windows |
 
-[File guide](docs/guides/FILE_GUIDE.md) · [Learning guide](docs/guides/LEARNING_GUIDE.md) · [Project facts and viva questions](docs/guides/PROJECT_FACTS.md) · [Exact benchmark metrics](docs/metrics.json)
+[File guide](docs/guides/FILE_GUIDE.md) · [Learning guide](docs/guides/LEARNING_GUIDE.md) · [Project facts and viva questions](docs/guides/PROJECT_FACTS.md) · [Exact benchmark metrics](docs/metrics.json) · [Project report](docs/report/Cyber_Threat_Detection_Platform_Report.docx)
 
 ## Deploy
 
