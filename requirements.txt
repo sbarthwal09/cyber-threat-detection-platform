@@ -1,4 +1,5 @@
-# Serving and model compatibility (Python 3.11)
+# Runtime dependencies for serving and inference (Python 3.11).
+# Install with: python -m pip install -r requirements.txt
 fastapi==0.165.1
 starlette==1.10.0
 pydantic==2.14.4
@@ -15,8 +16,3 @@ joblib==1.4.2
 threadpoolctl==3.8.0
 xgboost-cpu==3.0.5 ; sys_platform == "linux" or sys_platform == "win32"
 xgboost==3.0.5 ; sys_platform == "darwin"
-
-# Model evaluation and tests
-matplotlib==3.10.1
-httpx==0.28.1
-pytest==8.4.2

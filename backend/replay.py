@@ -9,14 +9,16 @@ import pandas as pd
 LOGGER = logging.getLogger(__name__)
 INTERVAL_SECONDS = 1.5
 SPEEDS = (1, 2, 4)
+REPLAY_COUNTS = (12, 24, 50, 100)
 
 
 class Replay:
     """Track the cursor in one server process and finish writes before changing state."""
 
-    def __init__(self, record: Callable, rows: pd.DataFrame | None):
+    def __init__(self, record: Callable, rows: pd.DataFrame | None, interval: float = INTERVAL_SECONDS):
         self.record = record
         self.rows = rows
+        self.interval = float(interval)
         self.phase = "idle"
         self.processed = 0
         self.total = 0
@@ -58,7 +60,7 @@ class Replay:
                 while self.phase == "running":
                     self.changed.clear()
                     try:
-                        await asyncio.wait_for(self.changed.wait(), INTERVAL_SECONDS / self.speed)
+                        await asyncio.wait_for(self.changed.wait(), self.interval / self.speed)
                     except TimeoutError:
                         break
         except Exception:

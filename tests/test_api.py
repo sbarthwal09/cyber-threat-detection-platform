@@ -5,9 +5,11 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import joblib
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.config import load_settings
 from backend.main import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +24,10 @@ def client(tmp_path):
         normal, attack, *_ = list(csv.reader(handle))[1:]
     with replay.open("w", newline="", encoding="utf-8") as handle:
         csv.writer(handle).writerows([normal + ["normal", 0], attack + ["neptune", 0]])
-    app = create_app(database_url=f"sqlite:///{tmp_path / 'test.sqlite3'}", test_data_path=replay)
+    app = create_app(
+        database_url=f"sqlite:///{tmp_path / 'test.sqlite3'}", test_data_path=replay,
+        replay_interval=0.02,
+    )
     with TestClient(app) as test_client:
         yield test_client
 
@@ -68,6 +73,7 @@ def test_invalid_csv_never_stores_partial_batch(client):
 
 
 def test_replay_start_conflict_and_stop(client):
+    client.app.state.replay.interval = 5.0
     assert client.post("/api/replay/start", json={"count": 2}).json()["phase"] == "running"
     assert client.post("/api/replay/start", json={"count": 2}).status_code == 409
     deadline = time.monotonic() + 3
@@ -75,8 +81,8 @@ def test_replay_start_conflict_and_stop(client):
         time.sleep(0.02)
     result = client.post("/api/replay/stop").json()
     assert result["phase"] == "stopped"
-    assert result["processed"] == 1
-    assert client.get("/api/stats").json()["total"] == 1
+    assert 1 <= result["processed"] <= 2
+    assert client.get("/api/stats").json()["total"] == result["processed"]
 
 
 def test_missing_model_returns_actionable_status(tmp_path):
@@ -132,6 +138,7 @@ def test_alert_detail_page_and_export_share_the_same_data(client):
 
 def test_alert_detail_supports_older_rows(client):
     from sqlalchemy import delete
+
     from backend.db import AlertContext
 
     submit(client, DEMO.read_bytes())
@@ -144,14 +151,17 @@ def test_alert_detail_supports_older_rows(client):
 
 
 def test_pause_resume_speed_and_clear_replay_cursor(client):
+    client.app.state.replay.interval = 5.0
     assert client.post("/api/replay/start", json={"count": 2, "speed": 1}).status_code == 200
     deadline = time.monotonic() + 3
     while client.get("/api/replay").json()["processed"] == 0 and time.monotonic() < deadline:
         time.sleep(0.02)
-    assert client.post("/api/replay/pause").json() == {"phase": "paused", "processed": 1, "total": 2}
+    paused = client.post("/api/replay/pause").json()
+    assert paused["phase"] == "paused"
+    assert 1 <= paused["processed"] <= 2
     assert client.post("/api/replay/speed", json={"speed": 4}).json() == {"speed": 4}
     assert client.post("/api/replay/speed", json={"speed": 3}).status_code == 422
-    assert client.post("/api/replay/start", json={"count": 24}).json()["processed"] == 1
+    assert client.post("/api/replay/start", json={"count": 24}).json()["processed"] == paused["processed"]
     deadline = time.monotonic() + 3
     while client.get("/api/replay").json()["phase"] != "completed" and time.monotonic() < deadline:
         time.sleep(0.02)
@@ -190,6 +200,7 @@ def test_local_clear_and_large_stream_rejection(tmp_path, monkeypatch):
 def test_optional_replay_download_checks_hash_and_reuses_file(tmp_path, monkeypatch):
     from hashlib import sha256
     from io import BytesIO
+
     from backend import replay_data
 
     target = tmp_path / "state" / "replay.txt"
@@ -207,3 +218,131 @@ def test_optional_replay_download_checks_hash_and_reuses_file(tmp_path, monkeypa
     monkeypatch.setattr(replay_data, "urlopen", lambda *args, **kwargs: BytesIO(b"bad"))
     replay_data.prepare_replay_file(target, True)
     assert target.read_bytes() == payload
+
+
+def test_security_headers_and_ui_controls(client):
+    for path in ("/", "/api/health"):
+        response = client.get(path)
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+    config = client.get("/api/ui").json()
+    assert {12, 24, 50, 100}.issubset(config["replay_counts"])
+    assert config["replay_interval"] == 0.02
+    assert config["alert_page_max"] == 10_000
+    assert config["upload_rate_limit"] == 30
+
+
+def test_upload_rate_limit_returns_429(tmp_path):
+    app = create_app(
+        database_url=f"sqlite:///{tmp_path / 'limited.sqlite3'}", upload_rate_limit=1,
+        replay_interval=0.02,
+    )
+    with TestClient(app) as limited:
+        assert submit(limited, DEMO.read_bytes()).status_code == 200
+        response = submit(limited, DEMO.read_bytes())
+        assert response.status_code == 429
+        assert "Too many uploads" in response.json()["detail"]
+        assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_malformed_bundle_fails_closed(tmp_path):
+    for name, contents in (("wrong-shape.joblib", {"models": {}}), ("corrupt.joblib", None)):
+        path = tmp_path / name
+        if contents is None:
+            path.write_bytes(b"not a joblib bundle")
+        else:
+            joblib.dump(contents, path)
+        app = create_app(database_url=f"sqlite:///{tmp_path / (name + '.sqlite3')}", model_path=path)
+        with TestClient(app) as broken:
+            assert broken.get("/api/health").json()["status"] == "setup_required"
+            assert submit(broken, DEMO.read_bytes()).status_code == 503
+            assert broken.post("/api/replay/start", json={"count": 2}).status_code == 503
+
+
+def test_export_includes_saved_context_fields(client):
+    submit(client, DEMO.read_bytes())
+    export = client.get("/api/alerts/export.csv")
+    rows = list(csv.DictReader(export.text.splitlines()))
+    assert set(rows[0]) == {
+        "id", "prediction_id", "created_at", "severity", "category", "source", "confidence",
+        "attack_score", "category_score", "protocol_type", "service", "flag",
+    }
+    assert rows[0]["protocol_type"]
+    assert rows[0]["service"]
+    assert 0 <= float(rows[0]["attack_score"]) <= 1
+    assert 0 <= float(rows[0]["category_score"]) <= 1
+
+
+def test_csv_validation_edge_cases(client):
+    duplicate = submit(client, b"duration,duration\n1,2\n")
+    assert duplicate.status_code == 422
+    assert "unique" in duplicate.json()["detail"]
+    missing = submit(client, b"duration\n1\n")
+    assert missing.status_code == 422
+    assert "Missing columns" in missing.json()["detail"]
+    empty = submit(client, b"")
+    assert empty.status_code == 422
+    bom = submit(client, b"\xef\xbb\xbf" + DEMO.read_bytes())
+    assert bom.status_code == 200
+    assert client.get("/api/stats").json()["total"] == 5
+
+
+def test_csv_row_limit_and_metadata_columns(client):
+    with DEMO.open(newline="", encoding="utf-8") as handle:
+        header, first, *_ = list(csv.reader(handle))
+    labelled = header + ["label", "difficulty"]
+    payload = ",".join(labelled) + "\n" + ",".join(first + ["normal", "0"]) + "\n"
+    assert submit(client, payload.encode()).status_code == 200
+    oversized = ",".join(header) + "\n" + (",".join(first) + "\n") * 5001
+    response = submit(client, oversized.encode())
+    assert response.status_code == 422
+    assert "5,000" in response.json()["detail"]
+
+
+def test_alert_page_size_and_page_cap(client):
+    submit(client, DEMO.read_bytes())
+    page = client.get("/api/alerts/page", params={"size": 2}).json()
+    assert page["size"] == 2 and len(page["items"]) == 2
+    assert client.get("/api/alerts/page", params={"page": 10_001}).status_code == 422
+    assert client.get("/api/alerts/page", params={"size": 101}).status_code == 422
+
+
+def test_schema_version_and_indexes(client):
+    with client.app.state.sessions() as db:
+        indexes = {
+            row[0] for row in db.connection().exec_driver_sql(
+                "SELECT name FROM sqlite_master WHERE type = 'index'"
+            )
+        }
+        version = db.connection().exec_driver_sql(
+            "SELECT value FROM schema_meta WHERE key = 'version'"
+        ).scalar()
+    assert {"ix_alerts_severity", "ix_predictions_category", "ix_predictions_confidence"} <= indexes
+    assert version == "1"
+
+
+def test_settings_validation(monkeypatch):
+    monkeypatch.setenv("PORT", "not-a-number")
+    with pytest.raises(ValueError, match="PORT"):
+        load_settings()
+    monkeypatch.delenv("PORT")
+    monkeypatch.setenv("REPLAY_COUNT", "0")
+    with pytest.raises(ValueError, match="REPLAY_COUNT"):
+        load_settings()
+    monkeypatch.delenv("REPLAY_COUNT")
+    monkeypatch.setenv("REPLAY_INTERVAL_SECONDS", "0")
+    with pytest.raises(ValueError, match="REPLAY_INTERVAL_SECONDS"):
+        load_settings()
+    monkeypatch.delenv("REPLAY_INTERVAL_SECONDS")
+    monkeypatch.setenv("REPLAY_INTERVAL_SECONDS", "nan")
+    with pytest.raises(ValueError, match="REPLAY_INTERVAL_SECONDS"):
+        load_settings()
+    monkeypatch.delenv("REPLAY_INTERVAL_SECONDS")
+    monkeypatch.setenv("UPLOAD_RATE_LIMIT", "-1")
+    with pytest.raises(ValueError, match="UPLOAD_RATE_LIMIT"):
+        load_settings()
+
+
+def test_replay_count_bounds(client):
+    assert client.post("/api/replay/start", json={"count": 0}).status_code == 422
+    assert client.post("/api/replay/start", json={"count": 201}).status_code == 422

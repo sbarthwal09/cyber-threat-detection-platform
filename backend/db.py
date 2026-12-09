@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, String, create_engine, delete, event, func, select
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, String, create_engine, delete, event, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -11,6 +11,17 @@ from ml.data import CATEGORIES
 
 SEVERITY = {"Probe": "Low", "DoS": "Medium", "R2L": "High", "U2R": "High"}
 LEVELS = ["Low", "Medium", "High"]
+SCHEMA_VERSION = 1
+
+# create_all() creates missing tables and their indexes, but it does not add
+# indexes to tables that already exist. These statements make upgrades additive.
+INDEX_STATEMENTS = (
+    "CREATE INDEX IF NOT EXISTS ix_alerts_severity ON alerts (severity)",
+    "CREATE INDEX IF NOT EXISTS ix_alerts_severity_created_at ON alerts (severity, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_predictions_category ON predictions (category)",
+    "CREATE INDEX IF NOT EXISTS ix_predictions_source ON predictions (source)",
+    "CREATE INDEX IF NOT EXISTS ix_predictions_confidence ON predictions (confidence)",
+)
 
 
 class Base(DeclarativeBase):
@@ -67,7 +78,22 @@ def open_db(url: str, root: Path):
         connection.execute("PRAGMA foreign_keys=ON")
 
     Base.metadata.create_all(engine)
+    ensure_schema(engine)
     return engine, sessionmaker(engine, expire_on_commit=False)
+
+
+def ensure_schema(engine) -> None:
+    """Record the schema version and add indexes that older databases lack."""
+    with engine.begin() as connection:
+        connection.execute(text(
+            "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+        ))
+        connection.execute(
+            text("INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('version', :version)"),
+            {"version": str(SCHEMA_VERSION)},
+        )
+        for statement in INDEX_STATEMENTS:
+            connection.execute(text(statement))
 
 
 def stored_utc(value: datetime) -> datetime:

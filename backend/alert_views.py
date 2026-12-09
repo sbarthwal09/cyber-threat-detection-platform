@@ -12,6 +12,7 @@ from starlette.responses import StreamingResponse
 from backend.db import Alert, AlertContext, Prediction, alert_summary, filter_alerts
 
 router = APIRouter(prefix="/api/alerts")
+MAX_PAGE = 10_000
 SEVERITY_REASON = {
     "Probe": "Reconnaissance is rated Low because it indicates probing rather than disruption or access.",
     "DoS": "Denial of service is rated Medium because it can disrupt service availability.",
@@ -37,19 +38,20 @@ class AlertFilters(BaseModel):
 
 
 class AlertPage(AlertFilters):
-    page: int = Field(default=1, ge=1, le=100_000_000)
+    page: int = Field(default=1, ge=1, le=MAX_PAGE)
     size: int = Field(default=10, ge=1, le=100)
 
 
-def matching_alerts(filters: AlertFilters):
+def matching_alerts(filters: AlertFilters, *, with_context: bool = False):
     """Search labels, displayed sources, IDs, and saved categorical input fields."""
+    columns = (Alert, Prediction, AlertContext) if with_context else (Alert, Prediction)
     query = filter_alerts(
-        select(Alert, Prediction).join(Prediction, Alert.prediction_id == Prediction.id),
+        select(*columns).join(Prediction, Alert.prediction_id == Prediction.id)
+        .outerjoin(AlertContext, AlertContext.prediction_id == Prediction.id),
         filters.severity, filters.category, filters.since, filters.until,
     )
     term = filters.q.strip()
     if term:
-        query = query.outerjoin(AlertContext, AlertContext.prediction_id == Prediction.id)
         source = case((Prediction.source == "upload", "CSV upload"), else_="Replay")
         fields = [Alert.severity, Prediction.category, source, cast(Alert.id, String)]
         fields += [AlertContext.record[field].as_string() for field in ("protocol_type", "service", "flag")]
@@ -85,21 +87,31 @@ def alerts_page(request: Request, filters: AlertPage = Query()) -> dict:
 
 @router.get("/export.csv")
 def export_alerts(request: Request, filters: AlertFilters = Query()):
-    """Stream every matching alert in the current sort order."""
-    query = sorted_alerts(matching_alerts(filters), filters)
+    """Stream every matching alert in the current sort order, with its saved context."""
+    query = sorted_alerts(matching_alerts(filters, with_context=True), filters)
     sessions = request.app.state.sessions
 
     def csv_rows():
         buffer = StringIO(newline="")
         writer = csv.writer(buffer)
-        columns = ["id", "prediction_id", "created_at", "severity", "category", "source", "confidence"]
+        columns = [
+            "id", "prediction_id", "created_at", "severity", "category", "source", "confidence",
+            "attack_score", "category_score", "protocol_type", "service", "flag",
+        ]
         writer.writerow(columns)
         yield buffer.getvalue()
         with sessions() as db:
-            for alert, prediction in db.execute(query.execution_options(yield_per=200)):
+            for alert, prediction, context in db.execute(query.execution_options(yield_per=200)):
                 buffer.seek(0)
                 buffer.truncate()
-                item = alert_summary(alert, prediction)
+                record = context.record if context else {}
+                item = alert_summary(alert, prediction) | {
+                    "attack_score": prediction.attack_score,
+                    "category_score": prediction.category_score,
+                    "protocol_type": record.get("protocol_type", ""),
+                    "service": record.get("service", ""),
+                    "flag": record.get("flag", ""),
+                }
                 writer.writerow(item[column] for column in columns)
                 yield buffer.getvalue()
 

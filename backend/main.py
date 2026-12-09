@@ -16,15 +16,18 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import text
 
+from backend.alert_views import MAX_PAGE
 from backend.alert_views import router as alerts_router
 from backend.config import ROOT, load_settings
 from backend.csv_input import MAX_UPLOAD_BYTES, MAX_UPLOAD_ROWS, parse_csv
 from backend.db import clear_predictions, dashboard_stats, list_alerts, open_db, save_predictions
 from backend.limits import RequestSizeLimit
-from backend.replay import INTERVAL_SECONDS, SPEEDS, Replay
+from backend.replay import REPLAY_COUNTS, SPEEDS, Replay
 from backend.replay_data import prepare_replay_file
 from backend.scoring import score_with_details
+from backend.security import SecurityHeaders, UploadRateLimiter
 from ml.data import load_nsl_kdd
+
 LOGGER = logging.getLogger(__name__)
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
@@ -45,6 +48,29 @@ class ClearRequest(BaseModel):
     password: str = Field(default="", max_length=1024)
 
 
+def load_bundle(path: Path) -> dict | None:
+    """Load a trusted bundle once, rejecting malformed files before routes use them."""
+    if not path.is_file():
+        return None
+    try:
+        bundle = joblib.load(path)
+    except Exception:
+        LOGGER.exception("Could not read the model bundle at %s", path)
+        return None
+    models = bundle.get("models") if isinstance(bundle, dict) else None
+    selected = bundle.get("selected") if isinstance(bundle, dict) else None
+    if not isinstance(models, dict) or not {"binary", "multiclass"}.issubset(models):
+        LOGGER.error("The model bundle at %s is missing one or both pipelines.", path)
+        return None
+    if not all(hasattr(model, "predict_proba") for model in models.values()):
+        LOGGER.error("The model bundle at %s contains an object without predict_proba.", path)
+        return None
+    if not isinstance(selected, dict) or set(selected) != {"binary", "multiclass"}:
+        LOGGER.error("The model bundle at %s is missing its selected-model names.", path)
+        return None
+    return bundle
+
+
 def reset_mode(request: Request, password: str) -> str:
     if password:
         return "password"
@@ -55,19 +81,29 @@ def reset_mode(request: Request, password: str) -> str:
 
 def create_app(
     *, database_url: str | None = None, model_path: Path | None = None,
-    test_data_path: Path | None = None,
+    test_data_path: Path | None = None, replay_interval: float | None = None,
+    replay_count: int | None = None, upload_rate_limit: int | None = None,
 ) -> FastAPI:
-    """Create an app with overridable data paths for local configuration and tests."""
+    """Create an app with overridable paths and control limits for local configuration and tests."""
     config = load_settings()
     db_url = database_url or config.database_url
     artifact = model_path or config.model_path
     test_file = test_data_path or config.test_data_path
+    interval = config.replay_interval if replay_interval is None else float(replay_interval)
+    count = config.replay_count if replay_count is None else int(replay_count)
+    upload_limit = config.upload_rate_limit if upload_rate_limit is None else int(upload_rate_limit)
+    if interval <= 0:
+        raise ValueError("The replay interval must be positive.")
+    if not 1 <= count <= 200:
+        raise ValueError("The replay count must be between 1 and 200.")
+    if upload_limit < 0:
+        raise ValueError("The upload rate limit must be zero or positive.")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        bundle = joblib.load(artifact) if artifact.is_file() else None
+        bundle = load_bundle(artifact)
         if bundle is None:
-            LOGGER.warning("Model missing. Run python -m ml.train.")
+            LOGGER.warning("Model missing or invalid. Run python -m ml.train.")
         rows = None
         if bundle:
             try:
@@ -93,7 +129,7 @@ def create_app(
         app.state.sessions = sessions
         app.state.record = record
         app.state.clear = clear
-        app.state.replay = Replay(record, rows)
+        app.state.replay = Replay(record, rows, interval)
         try:
             yield
         finally:
@@ -107,6 +143,8 @@ def create_app(
             CORSMiddleware, allow_origins=config.allowed_origins,
             allow_methods=["GET", "POST"], allow_headers=["Content-Type"],
         )
+    app.add_middleware(UploadRateLimiter, limit_per_minute=upload_limit)
+    app.add_middleware(SecurityHeaders)
     app.mount("/static", StaticFiles(directory=ROOT / "frontend"), name="static")
     app.mount("/figures", StaticFiles(directory=ROOT / "docs" / "figures"), name="figures")
     app.include_router(alerts_router)
@@ -158,9 +196,11 @@ def create_app(
         """Expose control settings and limits without exposing the admin secret."""
         return {
             "reset_mode": reset_mode(request, config.reset_password),
-            "replay_count": ReplayRequest().count, "replay_interval": INTERVAL_SECONDS,
+            "replay_count": count, "replay_interval": interval,
+            "replay_counts": sorted({*REPLAY_COUNTS, count}),
             "replay_speeds": SPEEDS, "upload_bytes": MAX_UPLOAD_BYTES,
-            "upload_rows": MAX_UPLOAD_ROWS,
+            "upload_rows": MAX_UPLOAD_ROWS, "upload_rate_limit": upload_limit,
+            "alert_page_max": MAX_PAGE,
         }
 
     @app.post("/api/data/clear")
