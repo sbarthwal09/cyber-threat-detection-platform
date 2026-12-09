@@ -2,13 +2,13 @@
 
 import hashlib
 import json
+from importlib.metadata import version
 from pathlib import Path
 from platform import python_version
 from sqlite3 import sqlite_version
 
 import joblib
 import pandas as pd
-from importlib.metadata import version
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import train_test_split
@@ -18,7 +18,7 @@ from sklearn.utils.class_weight import compute_sample_weight
 from threadpoolctl import threadpool_limits
 
 from ml.data import BINARY_CLASSES, CATEGORIES, FEATURES, load_nsl_kdd
-from ml.download import RAW, FILES
+from ml.download import FILES, RAW
 from ml.evaluate import compare_attack_thresholds, save_confusion_matrices, save_importance, save_roc, score_predictions
 from ml.predict import predict_connections
 from ml.preprocess import make_preprocessor

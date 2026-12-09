@@ -1,0 +1,13 @@
+[tool.ruff]
+# Keep linting scoped to project source. Vendored Chart.js and generated data stay out.
+target-version = "py311"
+line-length = 120
+extend-exclude = [".venv", ".venv311", "frontend/vendor", "data", "docs", "artifacts", "work"]
+
+[tool.ruff.lint]
+# FastAPI's Query() default is the documented dependency-injection pattern.
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+ignore = ["E501", "B008", "B905"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]

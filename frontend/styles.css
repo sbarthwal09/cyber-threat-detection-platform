@@ -224,6 +224,19 @@ tbody tr:hover { background: var(--raised); }
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
   padding: 10px 16px; color: var(--muted); border-top: 1px solid var(--line);
 }
+.pagination-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.page-size { display: flex; align-items: center; gap: 6px; }
+.page-size select { min-height: 36px; }
+.chips { display: flex; flex-wrap: wrap; gap: 7px; padding: 0 16px 12px; }
+.chip {
+  border: 1px solid var(--line); border-radius: 99px; background: var(--raised);
+  color: var(--ink); padding: 4px 10px; font-size: .82rem; font-weight: 640; cursor: pointer;
+}
+.chip:hover { border-color: var(--accent); color: var(--accent); }
+.last-updated { color: var(--muted); font-size: .82rem; white-space: nowrap; }
+.figure-error { color: var(--muted); padding: 12px 4px; }
+.chart-fallback { display: grid; place-items: center; height: 100%; color: var(--muted); text-align: center; padding: 0 12px; }
+.muted-line { color: var(--muted); }
 .content-card { padding: 17px; }
 .content-card p, .content-card ul { margin-top: 7px; }
 .upload-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 14px; }
@@ -288,6 +301,7 @@ dialog::backdrop { background: #030811ad; }
   .sidebar-footer { margin-top: 0; padding-top: 5px; }
   .sidebar-footer .button { width: auto; }
   .topbar { min-height: 48px; padding-block: 5px; }
+  .last-updated { display: none; }
 }
 @media (max-width: 520px) {
   :root { --gap: 10px; }

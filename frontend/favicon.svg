@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Cyber Threat Detection Platform">
+  <rect width="64" height="64" rx="14" fill="#0b111b"/>
+  <path d="M32 9 49 15v13c0 11-7 20-17 26-10-6-17-15-17-26V15z" fill="#173b38" stroke="#62e3bf" stroke-width="3" stroke-linejoin="round"/>
+  <g fill="#62e3bf">
+    <rect x="22" y="31" width="4" height="10" rx="2"/>
+    <rect x="30" y="24" width="4" height="17" rx="2"/>
+    <rect x="38" y="28" width="4" height="13" rx="2"/>
+  </g>
+</svg>

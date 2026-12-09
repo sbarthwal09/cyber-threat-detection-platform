@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: cyber-threat-dashboard
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: DEBUG
+        value: "false"
+      - key: DOWNLOAD_REPLAY_DATA
+        value: "true"

@@ -12,6 +12,19 @@ function loadReport() {
   return reportPromise;
 }
 
+function setFigure(imageId, errorId, src, alt) {
+  const image = el(imageId);
+  const error = el(errorId);
+  image.hidden = false;
+  error.hidden = true;
+  image.alt = alt;
+  image.onerror = () => {
+    image.hidden = true;
+    error.hidden = false;
+  };
+  image.src = src;
+}
+
 function showTask() {
   const key = el("metric-task").value;
   const task = metrics.tasks[key];
@@ -27,13 +40,23 @@ function showTask() {
     if (model === task.selected_model) label.append(node("small", " · Selected"));
     addRow(table, [label, ...values.map((value) => value.toFixed(4))]);
   }
-  const matrix = el("matrix-image");
-  matrix.src = `/figures/${key}_confusion_matrices.png`;
-  matrix.alt = `${key === "binary" ? "Binary" : "Five-class"} test-set confusion matrices for each model`;
-  const importance = el("importance-image");
-  importance.src = `/figures/${key}_feature_importance.png`;
-  importance.alt = `Feature importance for the selected ${task.selected_model} model`;
+  const perClass = task.test[task.selected_model].per_class;
+  const perClassBody = el("per-class-body");
+  perClassBody.replaceChildren();
+  for (const [name, score] of Object.entries(perClass)) {
+    addRow(perClassBody, [name, score.precision.toFixed(4), score.recall.toFixed(4),
+      score.f1.toFixed(4), number(score.support)]);
+  }
+  el("per-class-context").textContent = `${task.selected_model} on the ${number(metrics.split.test.rows)} test records.`;
+  el("per-class-card").hidden = false;
+  setFigure("matrix-image", "matrix-error", `/figures/${key}_confusion_matrices.png`,
+    `${key === "binary" ? "Binary" : "Five-class"} test-set confusion matrices for each model`);
+  setFigure("importance-image", "importance-error", `/figures/${key}_feature_importance.png`,
+    `Feature importance for the selected ${task.selected_model} model`);
   el("roc-figure").hidden = key !== "binary";
+  if (key === "binary") {
+    setFigure("roc-image", "roc-error", "/figures/binary_roc.png", "ROC curves for the binary models");
+  }
   const thresholds = metrics.validation_attack_thresholds;
   el("threshold-report").hidden = key !== "binary" || !thresholds?.length;
   if (!el("threshold-report").hidden) {
@@ -83,7 +106,15 @@ export async function showAbout() {
   }).catch(() => {
     el("dataset-summary").textContent = "The benchmark details could not load. Open this page again to retry.";
   });
-  await Promise.all([team, report]);
+  const models = api("/api/health").then((data) => {
+    const selected = data.models ?? {};
+    el("selected-models").textContent = selected.binary
+      ? `Selected models: ${selected.binary} (binary) and ${selected.multiclass} (five-class).`
+      : "The model bundle is unavailable. Check MODEL_PATH and restart the server.";
+  }).catch(() => {
+    el("selected-models").textContent = "Model information is unavailable.";
+  });
+  await Promise.all([team, report, models]);
 }
 
 el("metric-task").addEventListener("change", showTask);

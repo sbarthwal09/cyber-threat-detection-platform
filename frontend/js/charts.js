@@ -47,8 +47,22 @@ function createCharts() {
   };
 }
 
+function showChartError() {
+  for (const name of ["time", "category", "severity"]) {
+    const wrap = el(name + "-wrap");
+    if (!wrap || wrap.dataset.failed) continue;
+    wrap.dataset.failed = "true";
+    wrap.classList.remove("skeleton");
+    wrap.replaceChildren(node("p", "Charts could not load. Reload the page.", "chart-fallback"));
+  }
+}
+
 export function paintCharts(stats) {
-  if (!stats || el("overview").hidden || !window.Chart) return;
+  if (!stats || el("overview").hidden) return;
+  if (!window.Chart) {
+    showChartError();
+    return;
+  }
   charts ??= createCharts();
   const groups = {
     time: stats.alerts_over_time.map(({ minute, count }) => [clock.format(new Date(minute)), count]),

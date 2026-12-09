@@ -5,7 +5,7 @@
 
 ## Architecture and modules
 
-The platform has one detection module with a shared prediction path for CSV uploads and test-set replay. FastAPI loads both fitted pipelines at startup. Predictions and any alerts are committed to SQLite together. The frontend polls the API once a second so the dashboard updates during the demo.
+The platform has one detection module with a shared prediction path for CSV uploads and test-set replay. FastAPI loads both fitted pipelines at startup. Predictions and any alerts are committed to SQLite together. The frontend polls every two seconds when idle and about twice a second during replay, pausing when the tab is hidden.
 
 ```mermaid
 flowchart LR
@@ -76,27 +76,31 @@ The binary decision gates the category displayed by the app. Its five-category
 test accuracy is 0.7877 and macro F1 is 0.5457.
 See the standalone results above for performance of the five-class model by itself.
 
+Model selection used one stratified 80/20 split. A separate [five-fold stability check](../stability.md) refits the selected XGBoost settings on five different folds; its spread supports the choice without replacing the official test scores. Those folds share the training distribution and score much higher than the official test file, which contains different attack mixes. [Calibration analysis](../calibration.md) measures whether the displayed scores match observed frequencies.
+
 ## Verified stack
 
-| Component | Version |
-| --- | --- |
-| Python | 3.11.18 |
-| SQLite | 3.53.1 |
-| fastapi | 0.116.2 |
-| uvicorn | 0.35.0 |
-| python-multipart | 0.0.20 |
-| python-dotenv | 1.1.1 |
-| SQLAlchemy | 2.0.43 |
-| pandas | 2.2.3 |
-| numpy | 2.2.6 |
-| scikit-learn | 1.6.1 |
-| joblib | 1.4.2 |
-| matplotlib | 3.10.1 |
-| pytest | 8.4.2 |
-| httpx | 0.28.1 |
-| XGBoost | 3.0.5 |
-| Chart.js | 4.4.9 |
-| Browser frontend | HTML5, CSS, and plain JavaScript |
+The benchmark scores were generated with the environment recorded in [metrics.json](../metrics.json). The serving pins in [requirements.txt](../../requirements.txt) were updated later for FastAPI and SQLAlchemy; those packages do not affect training results. The saved model requires scikit-learn **1.6.1** exactly.
+
+| Component | Serving pin (`requirements.txt`) | Training report (`metrics.json`) |
+| --- | --- | --- |
+| Python | 3.11.18 (Docker) | 3.11.18 |
+| fastapi | 0.165.1 | 0.116.2 |
+| starlette | 1.10.0 | — |
+| pydantic | 2.14.4 | — |
+| uvicorn | 0.35.0 | 0.35.0 |
+| SQLAlchemy | 2.1.10 | 2.0.43 |
+| python-multipart | 0.0.34 | — |
+| pandas | 2.2.3 | 2.2.3 |
+| numpy | 2.2.6 | 2.2.6 |
+| scipy | 1.17.1 | — |
+| scikit-learn | 1.6.1 | 1.6.1 |
+| joblib | 1.4.2 | 1.4.2 |
+| matplotlib | 3.10.1 (dev) | 3.10.1 |
+| pytest | 8.4.2 (dev) | 8.4.2 |
+| XGBoost | 3.0.5 | 3.0.5 |
+| Chart.js | 4.4.9 | — |
+| Browser frontend | HTML5, CSS, and plain JavaScript | — |
 
 ## Generated figures
 
@@ -105,28 +109,52 @@ See the standalone results above for performance of the five-class model by itse
 - [Binary ROC curves](../figures/binary_roc.png)
 - [Binary XGBoost feature importance](../figures/binary_feature_importance.png)
 - [Five-class XGBoost feature importance](../figures/multiclass_feature_importance.png)
+- [Calibration reliability curves](../figures/calibration.png)
 
 ## API endpoints
 
 | Method and route | Purpose |
 | --- | --- |
-| `GET /` | Dashboard with Overview and CSV upload views |
-| `GET /static/{path}` | Local CSS, JS, and Chart.js assets |
-| `GET /api/health` | App, model and replay readiness |
+| `GET /` | Dashboard with all five views |
+| `GET /static/{path}` | Local CSS, JavaScript, favicon, and Chart.js assets |
+| `GET /api/health` | App, model, and replay readiness |
+| `GET /health` | Container readiness including a database check |
+| `GET /api/ui` | Reset mode, replay counts, speeds, page cap, and upload limits |
 | `GET /api/stats` | Connection totals, categories, severity and the last ten one-minute alert bins |
-| `GET /api/alerts` | Alerts filtered by `severity`, `category`, `since`, and `until`. Accepts `limit` from 1 to 200. |
-| `POST /api/predict/csv` | Multipart CSV in the `file` field. Returns results and records predicted attacks. |
+| `GET /api/alerts` | Legacy alert array filtered by `severity`, `category`, `since`, and `until` (`limit` 1–200) |
+| `GET /api/alerts/page` | Search, filter, sort, and paginate alerts (`page`, `size`, `q`, `sort`, `order`) |
+| `GET /api/alerts/export.csv` | Stream every matching alert with saved context fields and both model scores |
+| `GET /api/alerts/{alert_id}` | One alert with its saved record, probabilities, and severity reason |
+| `POST /api/predict/csv` | Multipart CSV in the `file` field. Returns results and records predicted attacks |
 | `GET /api/demo.csv` | The benchmark-derived demonstration CSV |
 | `GET /api/replay` | Replay phase, processed rows and selected total |
-| `POST /api/replay/start` | Analyze the first `count` test records, one every 1.5 seconds. The JSON body can set `count` from 1 to 200. |
+| `POST /api/replay/start` | Analyse the first `count` test records (`1–200`) at the selected speed |
+| `POST /api/replay/pause` | Pause at the current cursor |
+| `POST /api/replay/speed` | Change speed to `1`, `2`, or `4` |
 | `POST /api/replay/stop` | Stop the current replay |
+| `POST /api/replay/reset` | Rewind the cursor and keep stored history |
+| `POST /api/data/clear` | Stop replay and delete all observations after confirmation |
 | `GET /docs`, `GET /redoc`, `GET /openapi.json` | FastAPI's generated API reference and schema |
+
+## Runtime controls and hardening
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `REPLAY_COUNT` | `24` | Rows per replay, 1–200; the UI offers 12, 24, 50, and 100 |
+| `REPLAY_INTERVAL_SECONDS` | `1.5` | Delay between replay rows at 1× speed |
+| `UPLOAD_RATE_LIMIT` | `30` | CSV uploads per client per minute; `0` disables the limit |
+| `RESET_ADMIN_PASSWORD` | empty | Enables Clear all data on non-loopback hosts |
+| `ALLOWED_ORIGINS` | empty | Comma-separated browser origins for CORS |
+| `DOWNLOAD_REPLAY_DATA` | `false` | Fetch the checksum-verified test split on startup |
+| `MODEL_PATH`, `TEST_DATA_PATH`, `DATABASE_URL` | repo defaults | Override the model, replay file, and SQLite location |
+
+The server adds `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, and a same-origin Content Security Policy. It validates the model bundle before serving, rejects oversized bodies, caps uploads at 2 MiB and 5,000 records, and records a schema version plus additive indexes on startup.
 
 ## Limitations and future scope
 
 - NSL-KDD is a historical benchmark. Modern networks may use services, protocols, and traffic patterns absent from it. Some NSL-KDD fields require precomputed connection or content features.
 - U2R had 42 fitting examples. In the deployed cascade, U2R recall was **4.50%** and R2L recall was **10.82%** on the official test set. The demo CSV was selected to illustrate categories and represents five individual successes.
-- The model scores are uncalibrated. A displayed 90% confidence represents the fitted model’s score. Measuring how often that score corresponds to a correct prediction would require calibration. Feature importance describes the model’s split usage.
+- The model scores are uncalibrated. A displayed 90% confidence represents the fitted model's score. [Calibration analysis](../calibration.md) measures the gap on the test split; isotonic fitting on validation did not improve it because the test class mix differs. A production deployment should calibrate on a representative holdout and re-evaluate the cascade. Feature importance describes the model's split usage.
 - This classroom deployment uses one process, local SQLite, and a single replay session. Severity is a simple category mapping for the demo. Analysts would need additional context to prioritize real incidents.
 - Future scope includes **phishing detection**, **log analysis**, and **real packet capture** with authorized collection and feature extraction. A modern labeled dataset and improved evaluation of rare attacks would be priorities for extending this detector.
 

@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.11.18-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -12,13 +12,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Keep one dependency list. Plot generation and tests stay in the development environment.
+# Keep one runtime dependency list. Plot generation, tests, and linting stay in development.
 COPY requirements.txt ./
 RUN --mount=type=secret,id=pip_ca \
     if [ -f /run/secrets/pip_ca ]; then export PIP_CERT=/run/secrets/pip_ca; fi \
-    && sed '/^# Model evaluation and tests/,$d' requirements.txt > /tmp/serving.txt \
-    && pip install --no-cache-dir --no-compile --only-binary=:all: -r /tmp/serving.txt \
-    && rm /tmp/serving.txt \
+    && pip install --no-cache-dir --no-compile --only-binary=:all: -r requirements.txt \
     && useradd --create-home --uid 10001 app \
     && install -d -o app -g app /app/state
 

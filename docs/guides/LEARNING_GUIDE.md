@@ -112,5 +112,6 @@ These features use a connection-history window. The window is like a visitor reg
 - **ROC-AUC** measures how well the binary attack score ranks attacks above normal records across thresholds. The alert counts on the dashboard use the model's actual binary decision.
 - **Confusion matrix** places true labels in rows and predictions in columns. The diagonal contains correct decisions. In the binary matrix, Normal → Attack is a false positive, and Attack → Normal is a missed attack.
 - **Feature importance** summarizes which input features drove splits or contributed to coefficients, depending on the model. The plots sum one-hot levels back to their original feature. The value describes the fitted model's use of a feature.
+- **Calibration** asks whether a displayed confidence matches how often that decision is correct. A model can rank well and still be overconfident. The [calibration report](../calibration.md) compares raw and fitted scores; the app shows the raw model output.
 
 For a concrete example, suppose there are 10 real attacks. The model flags 8 rows and 6 are real attacks. Precision is 6 ÷ 8 = 75%. Recall is 6 ÷ 10 = 60%. Staff investigate 2 false alarms and 4 real attacks are missed. These are teaching numbers. [Measured NSL-KDD results](../results.md)

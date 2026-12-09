@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+message: "If you use this project or its benchmark results, cite the project and the NSL-KDD dataset."
+title: Cyber Threat Detection Platform
+abstract: >-
+  A FastAPI and scikit-learn intrusion detection dashboard that classifies
+  NSL-KDD connection records, stores predictions and alerts in SQLite, and
+  replays held-out benchmark rows for classroom demonstrations.
+type: software
+authors:
+  - name: "CSE4-G11, Uttaranchal University"
+license: MIT
+version: 1.0.0
+keywords:
+  - intrusion detection
+  - NSL-KDD
+  - network security
+  - machine learning
+  - FastAPI
+references:
+  - type: article
+    title: "A Detailed Analysis of the KDD CUP 99 Data Set"
+    authors:
+      - family-names: Tavallaee
+        given-names: Mahbod
+      - family-names: Bagheri
+        given-names: Ebrahim
+      - family-names: Lu
+        given-names: Wei
+      - family-names: Ghorbani
+        given-names: Ali A.
+    year: 2009
+    conference:
+      name: "IEEE Symposium on Computational Intelligence for Security and Defense Applications"
+    doi: 10.1109/CISDA.2009.5356528

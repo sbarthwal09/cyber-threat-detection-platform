@@ -3,7 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b111b">
   <title>Cyber Threat Detection Platform</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="/static/styles.css">
   <script defer src="/static/vendor/chart.umd.js"></script>
   <script type="module" src="/static/js/app.js"></script>
@@ -33,6 +36,7 @@
       <header class="topbar">
         <span id="current-view" class="breadcrumb">Overview</span>
         <div class="top-actions">
+          <span id="last-updated" class="last-updated" aria-live="off">Connecting…</span>
           <span class="status-pill" id="model-status" role="status">Checking models</span>
           <button class="button quiet theme-toggle" id="theme-toggle" type="button" aria-pressed="false">Light mode</button>
         </div>
@@ -61,6 +65,8 @@
               <progress id="replay-progress" aria-label="Replay progress" value="0" max="1"></progress>
             </div>
             <div class="replay-controls">
+              <label for="replay-count" class="sr-only">Rows per replay</label>
+              <select id="replay-count" disabled></select>
               <label for="replay-speed" class="sr-only">Replay speed</label>
               <select id="replay-speed" disabled></select>
               <button class="button primary" id="start-replay" type="button" disabled>Start</button>
@@ -101,7 +107,7 @@
               <a href="#alerts" class="button quiet">View all alerts <span aria-hidden="true">→</span></a>
             </div>
             <div class="feed-loading skeleton" id="feed-loading" role="status"><span class="sr-only">Loading recent alerts</span></div>
-            <ul class="feed" id="feed-list"></ul>
+            <ul class="feed" id="feed-list" role="log" aria-live="polite" aria-relevant="additions" aria-atomic="false"></ul>
             <p class="empty" id="feed-empty" hidden>No alerts yet. Start replay or upload connection records.</p>
           </section>
         </section>
@@ -129,6 +135,7 @@
                 <button class="button quiet" type="reset">Clear filters</button>
               </div>
             </form>
+            <div class="chips" id="filter-chips" aria-label="Active filters" hidden></div>
             <p class="notice error inset" id="alerts-error" role="status" hidden></p>
             <div id="alerts-loading" class="skeleton table-loading" role="status"><span class="sr-only">Loading alerts</span></div>
             <div class="table-wrap" tabindex="0" aria-label="Alert results">
@@ -147,7 +154,10 @@
             <p class="empty" id="alerts-empty" hidden></p>
             <div class="pagination" id="pagination" hidden>
               <span id="page-status" role="status"></span>
-              <div>
+              <div class="pagination-controls">
+                <label class="page-size">Rows
+                  <select id="page-size"><option value="10">10</option><option value="25">25</option><option value="50">50</option></select>
+                </label>
                 <button class="button secondary" id="previous-page" type="button">Previous</button>
                 <button class="button secondary" id="next-page" type="button">Next</button>
               </div>
@@ -170,7 +180,11 @@
             <p id="upload-status" class="form-status" role="status"></p>
           </section>
           <section class="card results-card" id="upload-results" aria-labelledby="results-title" hidden>
-            <div class="card-heading"><h2 id="results-title">Predictions</h2><p>Binary confidence is the score for the displayed decision.</p></div>
+            <div class="card-heading spaced">
+              <div><h2 id="results-title">Predictions</h2><p>Binary confidence is the score for the displayed decision.</p></div>
+              <button class="button secondary" id="download-results" type="button" disabled>Download results CSV <span aria-hidden="true">↓</span></button>
+            </div>
+            <p id="upload-summary" class="form-status" role="status" hidden></p>
             <div class="table-wrap" tabindex="0" aria-label="CSV predictions">
               <table>
                 <thead><tr><th scope="col">Row</th><th scope="col">Decision</th><th scope="col">Category</th><th scope="col">Binary confidence</th><th scope="col">Category score</th></tr></thead>
@@ -211,11 +225,20 @@
                 </table>
               </div>
             </section>
+            <section id="per-class-card" class="card" hidden>
+              <div class="card-heading"><h2>Per-class scores</h2><p id="per-class-context"></p></div>
+              <div class="table-wrap" tabindex="0" aria-label="Per-class scores">
+                <table>
+                  <thead><tr><th scope="col">Class</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th><th scope="col">Support</th></tr></thead>
+                  <tbody id="per-class-body"></tbody>
+                </table>
+              </div>
+            </section>
             <aside class="notice limitation"><strong>Rare attack categories</strong><p id="recall-note"></p></aside>
             <div class="figures">
-              <figure class="card"><figcaption>Confusion matrices</figcaption><img id="matrix-image" alt="" loading="lazy"></figure>
-              <figure class="card"><figcaption>Feature importance</figcaption><img id="importance-image" alt="" loading="lazy"></figure>
-              <figure class="card" id="roc-figure"><figcaption>Binary ROC curves</figcaption><img src="/figures/binary_roc.png" alt="ROC curves for the binary models" loading="lazy"></figure>
+              <figure class="card"><figcaption>Confusion matrices</figcaption><img id="matrix-image" alt="" loading="lazy"><p class="figure-error" id="matrix-error" hidden>Confusion matrix figures are unavailable. Run the training command to regenerate them.</p></figure>
+              <figure class="card"><figcaption>Feature importance</figcaption><img id="importance-image" alt="" loading="lazy"><p class="figure-error" id="importance-error" hidden>Feature importance figures are unavailable. Run the training command to regenerate them.</p></figure>
+              <figure class="card" id="roc-figure"><figcaption>Binary ROC curves</figcaption><img id="roc-image" src="/figures/binary_roc.png" alt="ROC curves for the binary models" loading="lazy"><p class="figure-error" id="roc-error" hidden>ROC curves are unavailable. Run the training command to regenerate them.</p></figure>
             </div>
           </div>
         </section>
@@ -227,6 +250,7 @@
               <h2>Cyber Threat Detection Platform</h2>
               <p>Classifies connection records as normal or attack and groups detected attacks by type.</p>
               <p><strong>Academic prototype.</strong> The models were trained on a historical benchmark. Use the app to study intrusion detection and model errors in a classroom setting.</p>
+              <p id="selected-models" class="muted-line">Loading model bundle…</p>
             </article>
             <article class="card content-card">
               <h2>Project team</h2>
@@ -239,7 +263,7 @@
               <a href="https://www.unb.ca/cic/datasets/nsl.html" rel="noopener">University of New Brunswick dataset page</a>
             </article>
             <article class="card content-card">
-              <h2>Tech stack</h2>
+              <h2>Benchmark stack</h2>
               <ul id="tech-stack" class="stack-list"></ul>
             </article>
             <article class="card content-card pipeline-card">

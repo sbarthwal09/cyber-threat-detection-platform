@@ -15,6 +15,7 @@ let stats;
 let replay;
 let refreshId = 0;
 let replayBusy = false;
+let lastResults = null;
 
 function selectView(moveFocus = false) {
   const [hash, parameters] = location.hash.slice(1).split("?");
@@ -46,6 +47,8 @@ function setTheme(name) {
   const light = name === "light";
   el("theme-toggle").textContent = light ? "Dark mode" : "Light mode";
   el("theme-toggle").setAttribute("aria-pressed", String(light));
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.content = light ? "#f2f5fa" : "#0b111b";
   restyleCharts(stats);
 }
 
@@ -99,6 +102,7 @@ function paintReplay(status) {
   el("stop-replay").disabled = replayBusy || !(running || paused);
   el("reset-replay").disabled = replayBusy || phase === "idle";
   el("replay-speed").disabled = replayBusy || !available;
+  el("replay-count").disabled = replayBusy || !available;
 }
 
 function connectionError(message) {
@@ -108,6 +112,7 @@ function connectionError(message) {
   indicator.classList.toggle("offline", Boolean(message));
   indicator.classList.toggle("ready", !message && Boolean(health?.model_ready));
   indicator.textContent = message ? "Disconnected" : health?.model_ready ? "Models ready" : "Setup required";
+  if (message) el("last-updated").textContent = "Live updates paused";
 }
 
 async function refresh() {
@@ -125,6 +130,9 @@ async function refresh() {
     if (feed) paintFeed(feed);
     if (changed && view === "alerts") refreshAlerts();
     connectionError("");
+    el("last-updated").textContent = "Updated " + new Date().toLocaleTimeString(
+      [], { hour: "2-digit", minute: "2-digit", second: "2-digit" },
+    );
   } catch (error) {
     if (id === refreshId) connectionError(`Live updates are unavailable. ${error.message}`);
   }
@@ -144,6 +152,16 @@ async function loadSettings() {
     });
     speed.replaceChildren(...options);
     speed.value = selected;
+    const count = el("replay-count");
+    const selectedCount = count.value || String(settings.replay_count);
+    const countOptions = settings.replay_counts.map((value) => {
+      const option = node("option", value + " rows");
+      option.value = value;
+      return option;
+    });
+    count.replaceChildren(...countOptions);
+    count.value = settings.replay_counts.map(String).includes(selectedCount)
+      ? selectedCount : String(settings.replay_count);
     el("clear-data").disabled = settings.reset_mode === "disabled";
     el("reset-help").hidden = settings.reset_mode !== "disabled";
     el("upload-help").textContent = `Use the NSL-KDD headers from the demo file. Up to ${number(settings.upload_rows)} records and ${number(settings.upload_bytes / 1024 ** 2)} MiB per CSV.`;
@@ -163,7 +181,8 @@ async function replayAction(action) {
   if (replay) paintReplay(replay);
   try {
     const speed = Number(el("replay-speed").value);
-    const body = action === "start" ? { count: uiConfig.replay_count, speed } :
+    const count = Number(el("replay-count").value) || uiConfig.replay_count;
+    const body = action === "start" ? { count, speed } :
       action === "speed" ? { speed } : undefined;
     const response = await post("/api/replay/" + action, body);
     if (action !== "speed") paintReplay(response);
@@ -178,6 +197,24 @@ async function replayAction(action) {
   }
 }
 
+function downloadResults() {
+  if (!lastResults) return;
+  const header = ["row", "prediction", "category", "confidence", "attack_score", "category_score"];
+  const lines = [header.join(",")];
+  lastResults.forEach((record, index) => {
+    lines.push([index + 1, record.prediction, record.category, record.confidence,
+      record.attack_score, record.category_score].join(","));
+  });
+  const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+  const link = node("a");
+  link.href = url;
+  link.download = "predictions.csv";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function initUpload() {
   const form = el("upload-form");
   form.addEventListener("submit", async (event) => {
@@ -188,13 +225,21 @@ function initUpload() {
     status.classList.remove("error");
     status.textContent = "Analysing connections…";
     el("upload-results").hidden = true;
+    el("upload-summary").hidden = true;
+    el("download-results").disabled = true;
+    lastResults = null;
     try {
       const outcome = await api("/api/predict/csv", { method: "POST", body: new FormData(form) });
       const table = el("results-body");
       table.replaceChildren();
       outcome.predictions.forEach((record, index) => addRow(table, [number(index + 1), record.prediction,
         record.category, percent(record.confidence), percent(record.category_score)]));
+      lastResults = outcome.predictions;
+      const attacks = lastResults.filter((record) => record.prediction === "Attack").length;
+      el("upload-summary").textContent = `${number(attacks)} attacks · ${number(lastResults.length - attacks)} normal · ${number(outcome.count)} records analysed.`;
+      el("upload-summary").hidden = false;
       status.textContent = `${number(outcome.count)} records analysed.`;
+      el("download-results").disabled = false;
       el("upload-results").hidden = false;
       toast("CSV analysis complete.");
       await refresh();
@@ -206,6 +251,7 @@ function initUpload() {
       button.disabled = !health?.model_ready;
     }
   });
+  el("download-results").addEventListener("click", downloadResults);
 }
 
 function initClear() {
@@ -229,7 +275,10 @@ function initClear() {
       form.reset();
       toast(`Cleared ${number(result.predictions)} predictions and ${number(result.alerts)} alerts.`);
       el("upload-results").hidden = true;
+      el("upload-summary").hidden = true;
+      el("download-results").disabled = true;
       el("upload-status").textContent = "";
+      lastResults = null;
       paintFeed([]);
       await refresh();
       if (view === "alerts") await refreshAlerts();
@@ -243,11 +292,16 @@ function initClear() {
   });
 }
 
-try {
-  setTheme(localStorage.getItem("ctdp-theme") === "light" ? "light" : "dark");
-} catch {
-  setTheme("dark");
+function initialTheme() {
+  try {
+    const stored = localStorage.getItem("ctdp-theme");
+    if (stored === "light" || stored === "dark") return stored;
+  } catch {
+    /* Private browser storage may be disabled. */
+  }
+  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
 }
+setTheme(initialTheme());
 el("theme-toggle").addEventListener("click", () => {
   const name = document.documentElement.dataset.theme === "light" ? "dark" : "light";
   setTheme(name);
@@ -258,6 +312,9 @@ document.querySelector(".skip-link").addEventListener("click", (event) => {
   el("main").focus();
 });
 window.addEventListener("hashchange", () => selectView(true));
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && uiConfig) refresh();
+});
 el("retry-connection").addEventListener("click", loadSettings);
 for (const action of ["start", "pause", "stop", "reset"]) {
   el(action + "-replay").addEventListener("click", () => replayAction(action));
@@ -271,6 +328,10 @@ await loadSettings();
 
 // Wait for the last request before polling again. Fast replay needs a shorter refresh interval.
 async function poll() {
+  if (document.hidden) {
+    setTimeout(poll, 5000);
+    return;
+  }
   if (!replayBusy) await (uiConfig ? refresh() : loadSettings());
   setTimeout(poll, replay?.phase === "running" ? 550 : 2000);
 }

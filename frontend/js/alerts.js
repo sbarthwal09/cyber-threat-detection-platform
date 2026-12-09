@@ -2,13 +2,18 @@
 import { addRow, api, dateTime, el, node, number, percent, setNotice, severityPill, sourceName, toast } from "./ui.js";
 
 const filters = el("filters");
+const PAGE_MAX = 10_000;
+const SIZES = [10, 25, 50];
+const FILTER_LABELS = { q: "Search", severity: "Severity", category: "Category", since: "From", until: "Until" };
 let query = new URLSearchParams();
 let page = 1;
+let size = 10;
 let sort = "time";
 let order = "desc";
 let requestId = 0;
 let detailId = 0;
 let previousResult = "";
+let currentAlert = null;
 
 function alertKey(alert) {
   return `${alert.id}:${alert.created_at}`;
@@ -30,7 +35,9 @@ export function paintFeed(alerts) {
       const time = node("time", dateTime(alert.created_at));
       time.dateTime = alert.created_at;
       button.append(severityPill(alert.severity), label, time);
-      button.addEventListener("click", () => showAlert(alert.id));
+      button.addEventListener("click", () => {
+        location.hash = "#alerts?" + new URLSearchParams({ alert: alert.id });
+      });
       item.append(button);
     }
     if (list.children[index] !== item) list.insertBefore(item, list.children[index] ?? null);
@@ -45,8 +52,32 @@ function parameters(includePage) {
   const params = new URLSearchParams(query);
   params.set("sort", sort);
   params.set("order", order);
+  if (size !== 10) params.set("size", size);
   if (includePage) params.set("page", page);
   return params;
+}
+
+function paintChips() {
+  const container = el("filter-chips");
+  const chips = [];
+  for (const [name, value] of query) {
+    if (!value) continue;
+    const label = FILTER_LABELS[name] ?? name;
+    const shown = name === "since" || name === "until" ? dateTime(value) : value;
+    const chip = node("button", `${label}: ${shown} ×`, "chip");
+    chip.type = "button";
+    chip.setAttribute("aria-label", `Remove ${label} filter`);
+    chip.addEventListener("click", () => {
+      query.delete(name);
+      const field = filters.elements[name];
+      if (field) field.value = "";
+      page = 1;
+      updateAlertView();
+    });
+    chips.push(chip);
+  }
+  container.replaceChildren(...chips);
+  container.hidden = chips.length === 0;
 }
 
 function markSort() {
@@ -78,10 +109,20 @@ export function restoreAlertView(params) {
   sort = [...document.querySelectorAll("[data-sort]")].some(b => b.dataset.sort === params.get("sort"))
     ? params.get("sort") : "time";
   order = params.get("order") === "asc" ? "asc" : "desc";
+  size = Number(params.get("size"));
+  if (!SIZES.includes(size)) size = 10;
+  el("page-size").value = String(size);
   page = Number(params.get("page"));
-  if (!Number.isInteger(page) || page < 1 || page > 100000000) page = 1;
+  if (!Number.isInteger(page) || page < 1 || page > PAGE_MAX) page = 1;
   markSort();
+  paintChips();
   document.querySelector('nav [data-view="alerts"]').hash = location.hash;
+  const alertId = Number(params.get("alert"));
+  if (Number.isInteger(alertId) && alertId > 0) {
+    showAlert(alertId, { push: false });
+  } else if (el("alert-drawer").open) {
+    el("alert-drawer").close();
+  }
 }
 
 function updateAlertView() {
@@ -89,6 +130,7 @@ function updateAlertView() {
   history.pushState(null, "", "#alerts?" + params);
   document.querySelector('nav [data-view="alerts"]').hash = location.hash;
   markSort();
+  paintChips();
   refreshAlerts();
 }
 
@@ -157,11 +199,19 @@ function probabilityList(scores) {
   return list;
 }
 
-async function showAlert(id) {
+async function showAlert(id, { push = true } = {}) {
   const request = ++detailId;
   const drawer = el("alert-drawer");
   const body = el("alert-detail");
+  currentAlert = id;
   el("detail-title").textContent = `Alert ${id}`;
+  body.dataset.alert = String(id);
+  if (push) {
+    const params = parameters(true);
+    params.set("alert", id);
+    history.pushState(null, "", "#alerts?" + params);
+    document.querySelector('nav [data-view="alerts"]').hash = location.hash;
+  }
   body.replaceChildren(node("p", "Loading alert details…", "skeleton"));
   if (!drawer.open) drawer.showModal();
   try {
@@ -241,7 +291,24 @@ export function initAlerts() {
       updateAlertView();
     });
   }
+  el("page-size").addEventListener("change", () => {
+    size = Number(el("page-size").value);
+    page = 1;
+    updateAlertView();
+  });
   el("previous-page").addEventListener("click", () => { page = Math.max(1, page - 1); updateAlertView(); });
   el("next-page").addEventListener("click", () => { page += 1; updateAlertView(); });
   el("export-alerts").addEventListener("click", exportAlerts);
+  el("alert-drawer").addEventListener("close", () => {
+    currentAlert = null;
+    el("alert-detail").dataset.alert = "";
+    const [view, rest] = location.hash.slice(1).split("?");
+    if (view !== "alerts" || !rest) return;
+    const params = new URLSearchParams(rest);
+    if (!params.has("alert")) return;
+    params.delete("alert");
+    const suffix = params.toString();
+    history.replaceState(null, "", "#alerts" + (suffix ? "?" + suffix : ""));
+    document.querySelector('nav [data-view="alerts"]').hash = location.hash;
+  });
 }

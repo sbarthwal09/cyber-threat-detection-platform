@@ -4,7 +4,13 @@ The app uses one FastAPI process, the bundled joblib model, and SQLite. The Dock
 
 ## Run the deployment image locally
 
-From the repository root:
+From the repository root, the shortest path is Compose:
+
+```bash
+docker compose up --build
+```
+
+Or build and run directly:
 
 ```bash
 docker build -t cyber-threat-dashboard .
@@ -38,12 +44,21 @@ If your build network uses a custom CA, pass the trusted CA bundle using `docker
 | `ALLOWED_ORIGINS` | Empty | Comma-separated browser origins for cross-origin API calls. Same-origin pages work with the default. |
 | `DEBUG` | `false` | Keep false on hosted services so error responses stay generic. |
 | `RESET_ADMIN_PASSWORD` | Empty | Set a secret to enable data clearing on a hosted URL. Direct localhost use can clear with confirmation. |
+| `REPLAY_COUNT` | `24` | Default rows per replay, 1–200. The UI offers 12, 24, 50, and 100. |
+| `REPLAY_INTERVAL_SECONDS` | `1.5` | Delay between rows at 1× speed. Lower it for a faster demo. |
+| `UPLOAD_RATE_LIMIT` | `30` | CSV uploads per client per minute. `0` disables the limit. |
 
 A mounted volume must be writable by the application user (UID `10001` in the Docker image). Keep one worker and one replica to keep replay and its SQLite state together. If a Docker port mapping or reverse proxy makes your browser connection appear remote, set the admin password to enable clearing. Dashboard history and uploads are available to visitors with access to the deployed URL. Use benchmark or classroom demo data there.
 
+## Security and data notes
+
+The server sends `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, and a same-origin Content Security Policy. The page loads only local assets, so the policy needs no CDN exceptions. CSV uploads are limited in size, rows, and requests per client; uploads remain anonymous, so treat a public deployment as a classroom demo rather than a multi-tenant service.
+
+The model bundle is validated at startup. A missing, corrupt, or structurally invalid file produces `setup_required` (and a 503 from `/health`) instead of a crash. SQLite tables and additive indexes are created at startup, and a `schema_meta` row records the schema version; future column changes need an explicit migration. `data/predictions.sqlite3` is local and ignored by Git.
+
 ## Render
 
-1. Put the repo on GitHub and grant Render access. In Render select **New → Web Service**, connect the repo and choose **Docker**. Use the repository root and `./Dockerfile`.
+1. Put the repo on GitHub and grant Render access. In Render select **New → Web Service**, connect the repo and choose **Docker**. Use the repository root and `./Dockerfile`, or apply the included [render.yaml](../../render.yaml) blueprint.
 2. Use Render's automatic Docker build and leave its Docker Command blank. The Docker equivalent is `docker build -t cyber-threat-dashboard .` and the image start command is `python -m backend`.
 3. Set `HOST=0.0.0.0` and `DEBUG=false`. Use Render's `PORT` if provided or set `PORT=10000`. For replay, set `DOWNLOAD_REPLAY_DATA=true`. Keep the default Docker database path or configure your persistent disk path. Set a reset password via a Render secret if you want hosted clearing.
 4. Set the **Health Check Path** to `/health`. Deploy, then use the verification checklist below.
@@ -52,7 +67,7 @@ Render Free web services sleep after an idle period and can take about a minute 
 
 ## Railway
 
-1. Create a project from the GitHub repository. Railway detects the root `Dockerfile`. Leave the start-command override blank to use `python -m backend`.
+1. Create a project from the GitHub repository. Railway detects the root `Dockerfile`; the included [railway.json](../../railway.json) sets the builder and health check. Leave the start-command override blank to use `python -m backend`.
 2. Set `HOST=0.0.0.0`, `DEBUG=false`, and optionally `DOWNLOAD_REPLAY_DATA=true`. Keep Railway's `PORT` value. Enable public networking and generate a domain.
 3. Set the deployment health-check path to `/health`. If your plan permits a persistent volume, mount it at `/app/state`; the default database and replay paths already point there. Otherwise expect SQLite history to be temporary.
 4. Deploy and run the verification checklist against the generated domain.
@@ -62,6 +77,7 @@ Railway meters usage. Free or trial limits, sleep behaviour, volume availability
 ## Verify
 
 1. Open `/health` and confirm HTTP 200 and `model_ready: true`. Check `replay_ready` if you requested the test file.
-2. Upload the demo CSV and confirm the Overview totals, threat feed, and Alerts page all reflect the new predictions. Open an alert and check that its stored class scores appear.
-3. Open Model performance and verify the tables and figures load. Where replay is enabled, start a run, pause and resume, and stop it.
-4. If you configured a persistent volume, confirm the alert history survives a restart. Export a filtered report before any reset or redeploy when the filesystem is ephemeral.
+2. Upload the demo CSV and confirm the Overview totals, threat feed, and Alerts page all reflect the new predictions. Open an alert and check that its stored class scores appear, then reload the alert URL to confirm the deep link.
+3. Open Model performance and verify the tables, per-class scores, and figures load. Where replay is enabled, choose a row count, start a run, pause and resume, then stop it.
+4. In Alerts, choose a page size, add a filter, remove its chip, sort by confidence, and export the result.
+5. If you configured a persistent volume, confirm the alert history survives a restart. Export a filtered report before any reset or redeploy when the filesystem is ephemeral.
