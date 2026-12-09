@@ -93,6 +93,7 @@ Use UTF-8 and the 41 feature names on the first row of `data/demo_upload.csv`. C
 | Symptom | Action |
 | --- | --- |
 | `_RemainderColsList` or a scikit-learn version warning | The bundled model requires scikit-learn 1.6.1. On Windows, start with `.\run.ps1`. If it finds no compatible environment, follow the Windows setup above. On macOS or Linux, install the pinned requirements in the Python 3.11 environment. |
+| PowerShell refuses to run `run.ps1` because it is not digitally signed | Start it with `powershell -NoProfile -ExecutionPolicy Bypass -File .\run.ps1`, or set an execution policy for your user. |
 | The wrong virtualenv starts | The project only supports Python 3.11 with scikit-learn 1.6.1. `run.ps1` and `run.sh` check the installed version and skip incompatible environments; remove an old `.venv` if it points at another Python. |
 | Dataset download fails | Save both exact files from the manual links in [data/README.md](data/README.md). Keep the `+` in each filename and place them in `data/raw/`. |
 | Model file missing or malformed | Restore `artifacts/best_models.joblib` from the repository or follow the training steps above. The app reports `setup_required` instead of crashing when the bundle cannot be read. |
